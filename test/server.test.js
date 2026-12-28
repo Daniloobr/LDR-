@@ -29,6 +29,20 @@ test('servidor abre LDR sem chave e informa conexão ausente', async () => {
       method: 'POST', body: new URLSearchParams({ action: 'day', date: '2020-01-01', sleep: '99999' })
     });
     assert.equal(invalid.status, 400);
+    const goals = await fetch(base + '/metas');
+    assert.equal(goals.status, 200);
+    assert.match(await goals.text(), /Metas e objetivos/);
+    const created = await fetch(base + '/metas', {
+      method: 'POST', redirect: 'manual',
+      body: new URLSearchParams({ action:'save', title:'Sono', metric:'sleep', sport:'all',
+        direction:'at_least', target:'420', start:'2025-01-01', end:'2025-01-31' })
+    });
+    assert.equal(created.status, 303);
+    assert.match(await (await fetch(base + '/metas')).text(), /Sono/);
+    const invalidGoal = await fetch(base + '/metas', {
+      method:'POST', body:new URLSearchParams({action:'save',title:'Inválida',metric:'sleep',target:'-1'})
+    });
+    assert.equal(invalidGoal.status, 400);
     assert.equal((await fetch(base + '/inexistente')).status, 404);
   } finally {
     child.kill();

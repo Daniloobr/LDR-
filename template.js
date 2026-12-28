@@ -30,7 +30,11 @@ const branded = template
 export function render(data, options = {}) {
   // O conteúdo do elemento é texto JSON. Escape de "<" preserva o HTML do template.
   const json = JSON.stringify(data).replaceAll('<', '\\u003c');
-  const navigation = `<a href="/registros" style="position:fixed;top:12px;right:64px;z-index:1000;background:#302823;color:#ffb47d;border:1px solid #765642;border-radius:20px;padding:8px 13px;font:600 13px Arial;text-decoration:none">Dados salvos</a>${options.manual ? '<div style="position:fixed;bottom:12px;right:12px;z-index:1000;background:#302823;color:#ffb47d;padding:7px 12px;border-radius:12px;font:12px Arial">Inclui medições manuais</div>' : ''}`;
+  const navigation = `<style>
+    .ldr-links{position:fixed;top:12px;right:64px;z-index:1000;display:flex;gap:6px}
+    .ldr-links a{background:#302823;color:#ffb47d;border:1px solid #765642;border-radius:20px;padding:8px 13px;font:600 13px Arial;text-decoration:none}
+    @media(max-width:600px){.ldr-links{position:static;padding:10px 14px;background:#211c19;justify-content:flex-start}}
+    </style><nav class="ldr-links" aria-label="LDR"><a href="/metas">Metas e objetivos</a><a href="/registros">Dados salvos</a></nav>${options.manual ? '<div style="position:fixed;bottom:12px;right:12px;z-index:1000;background:#302823;color:#ffb47d;padding:7px 12px;border-radius:12px;font:12px Arial">Inclui medições manuais</div>' : ''}`;
   return branded.replace(marker, '<script id="data" type="text/plain">' + json + '</script>')
     .replace('</body>', navigation + '</body>');
 }

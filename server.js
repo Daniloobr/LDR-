@@ -5,6 +5,8 @@ import { validate } from './schema.js';
 import { datesBetween, localDate, shiftDate } from './transform.js';
 import { openStore, addManualDays } from './store.js';
 import { recordsPage } from './records-page.js';
+import { goalsPage } from './goals-page.js';
+import { parseGoal } from './goals.js';
 import { readFileSync } from 'node:fs';
 const port = Number(process.env.PORT || 3000);
 const period = Number(process.env.PERIOD_DAYS || 30);
@@ -25,6 +27,10 @@ let cache, pending;
 let database;
 const store = () => database ??= openStore();
 const todayLocal = () => localDate(new Date(), process.env.GARMIN_ZONE || 'America/Sao_Paulo');
+function goalId(value) {
+  if (!/^[1-9]\d*$/.test(value || '') || !Number.isSafeInteger(Number(value))) throw new Error('Meta inválida.');
+  return Number(value);
+}
 async function data() {
   if (cache && Date.now() - cache.time < 1800000) return cache.value;
   if (!pending) pending = fetchData(period).then(value => {
@@ -77,6 +83,21 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(value));
   };
   try {
+    if (path === '/metas' && req.method === 'POST') {
+      let form;
+      try {
+        form = await formBody(req);
+        const action = form.get('action');
+        if (action === 'save') store().saveGoal(parseGoal(form), form.get('id') ? goalId(form.get('id')) : undefined);
+        else if (action === 'archive' || action === 'restore') store().archiveGoal(goalId(form.get('id')), action === 'archive');
+        else throw new Error('Ação inválida.');
+        res.writeHead(303, { Location: '/metas' });
+        return res.end();
+      } catch (error) {
+        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(goalsPage(store(), todayLocal(), { error: error.message, form: form?.get('action') === 'save' ? form : undefined }));
+      }
+    }
     if (path === '/registros' && req.method === 'POST') {
       try {
         const form = await formBody(req);
@@ -98,6 +119,12 @@ const server = createServer(async (req, res) => {
     if (path === '/registros') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(recordsPage(store().profile(), store().listDays(), todayLocal()));
+    }
+    if (path === '/metas') {
+      const edit = new URL(req.url, 'http://localhost').searchParams.get('editar');
+      const editId = edit ? goalId(edit) : undefined;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(goalsPage(store(), todayLocal(), { editId }));
     }
     if (path === '/preview' && hasGarminKey()) {
       res.writeHead(302, { Location: '/' });

@@ -44,7 +44,21 @@ Também é possível configurar as variáveis no ambiente do processo e iniciar 
 
 O banco padrão é `data/ldr.sqlite`. O servidor cria a pasta e o banco na primeira utilização. Cada sincronização válida salva um retrato dos dados, mantendo os 30 mais recentes.
 
+O banco também consolida medições diárias, sessões e amostras de Body Battery por data. Esse histórico permanece após a rotação dos retratos. Na primeira abertura de um banco antigo, o LDR recupera os dados disponíveis nos retratos existentes. Medições ausentes preservam os valores já registrados. A lista de sessões de uma sincronização com atividades substitui as sessões do intervalo consultado.
+
 Na página de cadastro, você pode informar sono em minutos, HRV em milissegundos e frequência de repouso em batimentos por minuto. Um novo cadastro manual para a mesma data substitui o anterior. No painel, os valores manuais preenchem apenas campos ausentes na Garmin e dentro do período exibido.
+
+## Metas e objetivos
+
+Abra **Metas e objetivos** no painel ou acesse `/metas`. Escolha um nome, a métrica, o alvo e as datas. Você pode acompanhar quantidade de sessões, minutos ou quilômetros por modalidade. Também pode acompanhar médias de sono, HRV e frequência de repouso.
+
+As metas usam o histórico consolidado e consideram somente dados até a data atual. Médias ignoram dias sem medição. Quando não há dados, o cartão mostra essa condição. Para métricas médias, é possível escolher um limite mínimo ou máximo. Os percentuais são limitados a 100%.
+
+Metas podem ser editadas, arquivadas e restauradas. Os alvos são definidos por você e não representam recomendações médicas.
+
+## Cópia do banco
+
+Execute `npm run db:backup` para criar uma cópia consistente em `data/backups/`, ou na pasta `backups` ao lado do arquivo definido em `LDR_DB_PATH`. A cópia contém dados pessoais. Guarde-a em um local privado. O comando é manual e não agenda backups.
 
 O arquivo do banco e o arquivo `.env` ficam fora do Git. Para preservar seu histórico ao mudar de instalação, faça uma cópia do banco com o servidor encerrado e restaure-a no caminho configurado.
 
@@ -87,6 +101,8 @@ A instalação atual é destinada ao uso local e ainda não oferece login de vis
 - `transform.js` organiza as medições no formato do painel.
 - `schema.js` valida o formato dos dados.
 - `store.js` mantém o histórico no SQLite.
+- `goals.js` calcula o progresso e valida os objetivos.
+- `goals-page.js` apresenta a página de metas.
 - `records-page.js` apresenta o cadastro manual.
 - `template.js` prepara a página do dashboard.
 - `assets/` reúne a identidade visual LDR.

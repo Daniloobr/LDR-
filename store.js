@@ -2,20 +2,29 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { validate } from './schema.js';
+import { localDate } from './transform.js';
 
 export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite') {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS profile (
-      id INTEGER PRIMARY KEY CHECK (id = 1), nickname TEXT NOT NULL
+    CREATE TABLE IF NOT EXISTS profile (id INTEGER PRIMARY KEY CHECK (id = 1), nickname TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS daily_manual (date TEXT PRIMARY KEY, sleep REAL, hrv REAL, rest REAL);
+    CREATE TABLE IF NOT EXISTS snapshots (at TEXT PRIMARY KEY, payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS garmin_days (
+      date TEXT PRIMARY KEY, sleep REAL, hrv REAL, rest REAL, ready REAL, strain REAL, synced_at TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS daily_manual (
-      date TEXT PRIMARY KEY, sleep REAL, hrv REAL, rest REAL
+    CREATE TABLE IF NOT EXISTS garmin_sessions (
+      date TEXT NOT NULL, ordinal INTEGER NOT NULL, sport TEXT NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY (date, ordinal)
     );
-    CREATE TABLE IF NOT EXISTS snapshots (
-      at TEXT PRIMARY KEY, payload TEXT NOT NULL
+    CREATE TABLE IF NOT EXISTS battery_history (observed_at TEXT PRIMARY KEY, measurement REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, metric TEXT NOT NULL,
+      sport TEXT NOT NULL, direction TEXT NOT NULL, target REAL NOT NULL,
+      start_date TEXT NOT NULL, end_date TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
     );
   `);
   const saveSnapshot = db.prepare('INSERT OR REPLACE INTO snapshots (at, payload) VALUES (?, ?)');
@@ -25,18 +34,84 @@ export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite')
   const saveDay = db.prepare(`INSERT INTO daily_manual (date, sleep, hrv, rest) VALUES (?, ?, ?, ?)
     ON CONFLICT(date) DO UPDATE SET sleep=excluded.sleep, hrv=excluded.hrv, rest=excluded.rest`);
   const saveProfile = db.prepare('INSERT OR REPLACE INTO profile (id, nickname) VALUES (1, ?)');
+  const upsertDay = db.prepare(`INSERT INTO garmin_days (date,sleep,hrv,rest,ready,strain,synced_at)
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(date) DO UPDATE SET
+    sleep=coalesce(excluded.sleep,garmin_days.sleep), hrv=coalesce(excluded.hrv,garmin_days.hrv),
+    rest=coalesce(excluded.rest,garmin_days.rest), ready=coalesce(excluded.ready,garmin_days.ready),
+    strain=coalesce(excluded.strain,garmin_days.strain), synced_at=excluded.synced_at`);
+  const removeSessions = db.prepare('DELETE FROM garmin_sessions WHERE date BETWEEN ? AND ?');
+  const insertSession = db.prepare('INSERT INTO garmin_sessions (date,ordinal,sport,payload) VALUES (?,?,?,?)');
+  const upsertBattery = db.prepare(`INSERT INTO battery_history VALUES (?,?)
+    ON CONFLICT(observed_at) DO UPDATE SET measurement=excluded.measurement`);
+  function ingest(value) {
+    for (const d of value.days) upsertDay.run(d.date, d.sleep ?? null, d.hrv ?? null, d.rest ?? null,
+      d.ready ?? null, d.strain ?? null, value.at);
+    // Uma lista recebida substitui as sessões do intervalo para evitar duplicatas.
+    if (value.sessions.length && value.days.length) {
+      removeSessions.run(value.days[0].date, value.today);
+      const counts = new Map();
+      for (const s of value.sessions) {
+        const ordinal = counts.get(s.date) || 0;
+        insertSession.run(s.date, ordinal, s.sport, JSON.stringify(s));
+        counts.set(s.date, ordinal + 1);
+      }
+    }
+    for (const b of value.battery) upsertBattery.run(b.observedAt, b.measurement);
+  }
+  function transaction(fn) {
+    db.exec('BEGIN');
+    try { const result = fn(); db.exec('COMMIT'); return result; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  // Migração aditiva: recupera o histórico dos snapshots existentes uma única vez.
+  if (db.prepare('PRAGMA user_version').get().user_version < 1) {
+    transaction(() => {
+      for (const row of db.prepare('SELECT payload FROM snapshots ORDER BY at').all()) {
+        const value = JSON.parse(row.payload);
+        validate(value);
+        ingest(value);
+      }
+      db.exec('PRAGMA user_version = 1');
+    });
+  }
+  const goalSelect = `SELECT id,title,metric,sport,direction,target,start_date AS start,
+    end_date AS end,archived,created_at AS createdAt FROM goals`;
+  const goalValues = g => [g.title,g.metric,g.sport,g.direction,g.target,g.start,g.end];
+  const historyDays = db.prepare(`WITH dates AS (
+    SELECT date FROM garmin_days WHERE date BETWEEN ? AND ?
+    UNION SELECT date FROM daily_manual WHERE date BETWEEN ? AND ?
+  ) SELECT dates.date, coalesce(g.sleep,m.sleep) AS sleep, coalesce(g.hrv,m.hrv) AS hrv,
+    coalesce(g.rest,m.rest) AS rest FROM dates LEFT JOIN garmin_days g USING(date)
+    LEFT JOIN daily_manual m USING(date) ORDER BY dates.date`);
+  const historySessions = db.prepare('SELECT payload FROM garmin_sessions WHERE date BETWEEN ? AND ? ORDER BY date,ordinal');
   return {
     saveSnapshot(value) {
       validate(value);
-      db.exec('BEGIN');
-      try { saveSnapshot.run(value.at, JSON.stringify(value)); prune.run(); db.exec('COMMIT'); }
-      catch (error) { db.exec('ROLLBACK'); throw error; }
+      transaction(() => { saveSnapshot.run(value.at, JSON.stringify(value)); ingest(value); prune.run(); });
     },
     latest() { const row = latest.get(); return row ? JSON.parse(row.payload) : null; },
     listDays() { return list.all().map(row => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null))); },
     saveDay(day) { saveDay.run(day.date, day.sleep ?? null, day.hrv ?? null, day.rest ?? null); },
     profile() { return db.prepare('SELECT nickname FROM profile WHERE id = 1').get()?.nickname || ''; },
     saveProfile(name) { saveProfile.run(name); },
+    history(start, end) {
+      return { days: historyDays.all(start,end,start,end),
+        sessions: historySessions.all(start,end).map(row => JSON.parse(row.payload)) };
+    },
+    goals() { return db.prepare(goalSelect + ' ORDER BY archived, end_date, id').all(); },
+    saveGoal(goal, id) {
+      if (id == null) return Number(db.prepare(`INSERT INTO goals
+        (title,metric,sport,direction,target,start_date,end_date,created_at) VALUES (?,?,?,?,?,?,?,?)`)
+        .run(...goalValues(goal),new Date().toISOString()).lastInsertRowid);
+      const result = db.prepare(`UPDATE goals SET title=?,metric=?,sport=?,direction=?,target=?,
+        start_date=?,end_date=? WHERE id=? AND archived=0`).run(...goalValues(goal),id);
+      if (!result.changes) throw new Error('Meta ativa não encontrada.');
+      return id;
+    },
+    archiveGoal(id, archived) {
+      const result = db.prepare('UPDATE goals SET archived=? WHERE id=?').run(archived ? 1 : 0,id);
+      if (!result.changes) throw new Error('Meta não encontrada.');
+    },
     close() { db.close(); }
   };
 }
