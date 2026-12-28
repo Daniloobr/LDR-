@@ -1,0 +1,3 @@
+vendor/gavu/build.mjs -text
+vendor/gavu/SCHEMA.md -text
+vendor/gavu/templates/horizonte.html.gz binary

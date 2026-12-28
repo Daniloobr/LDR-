@@ -1,0 +1,13 @@
+{
+  "name": "ldr",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "test:garmin": "node scripts/check.js",
+    "test:acceptance": "node scripts/acceptance.js"
+  }
+}
