@@ -142,33 +142,47 @@ test('recálculo FIT é repetível e respeita descarte',async()=>{
 
 test('API cria, edita, arquiva e recupera metas após reinício; erro preserva marcas',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'ldr-api-test-')), path=join(dir,'test.sqlite');
+  const authPath=join(dir,'auth.sqlite');
+  const encKey='0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
   let child;
   async function start() {
     child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',HOST:'127.0.0.1',
-      LDR_STORE:'sqlite',LDR_DB_PATH:path,GARMIN_API_KEY:'',GARMIN_PERSONAL_API_KEY:''},stdio:['ignore','pipe','pipe']});
+      LDR_AUTH_STORE:'sqlite',LDR_STORE:'sqlite',LDR_DB_PATH:path,LDR_AUTH_DB_PATH:authPath,
+      ENCRYPTION_KEY:encKey,GARMIN_API_KEY:'',GARMIN_PERSONAL_API_KEY:''},stdio:['ignore','pipe','pipe']});
     const [chunk]=await once(child.stdout,'data',{signal:AbortSignal.timeout(15000)});
     return 'http://127.0.0.1:'+String(chunk).match(/porta (\d+)/)[1];
   }
   async function stop() { if(child && child.exitCode===null) {const exit=once(child,'exit'); child.kill(); await exit;} }
+  const cookiesOf=res=>(res.headers.getSetCookie?.() || []).map(c=>c.split(';')[0]).join('; ');
   try {
     let base=await start();
-    assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok'});
-    const post=(url,obj)=>fetch(base+url,{method:'POST',body:new URLSearchParams(obj),redirect:'manual'});
-    const created=await fetch(base+'/api/goals',{method:'POST',headers:{'Content-Type':'application/json'},
+    const health=await (await fetch(base+'/health')).json();
+    assert.equal(health.status,'ok'); assert.equal(health.db,'ok');
+    const reg=await fetch(base+'/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:'Mission User',email:'mission@example.com',password:'StrongPass1',confirmPassword:'StrongPass1'})});
+    assert.equal(reg.status,201);
+    let cookie=cookiesOf(reg), csrf=(await reg.json()).csrfToken;
+    const post=(url,obj)=>fetch(base+url,{method:'POST',headers:{Cookie:cookie,'X-CSRF-Token':csrf},
+      body:new URLSearchParams(obj),redirect:'manual'});
+    const created=await fetch(base+'/api/goals',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie,'X-CSRF-Token':csrf},
       body:JSON.stringify({title:'Corrida',metric:'distance',sport:'running',target:20,direction:'at_least',
         period:'weekly',startDate:'2025-01-01',endDate:'2025-01-07'})});
     assert.equal(created.status,201);
     const {id}=await created.json();
-    assert.equal((await fetch(base+'/api/goals/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},
+    assert.equal((await fetch(base+'/api/goals/'+id,{method:'PATCH',headers:{'Content-Type':'application/json',Cookie:cookie,'X-CSRF-Token':csrf},
       body:JSON.stringify({target:25})})).status,200);
-    assert.equal((await fetch(base+'/api/goals/'+id,{method:'DELETE'})).status,200);
+    assert.equal((await fetch(base+'/api/goals/'+id,{method:'DELETE',headers:{Cookie:cookie,'X-CSRF-Token':csrf}})).status,200);
     assert.equal((await post('/recordes',{action:'save',sport:'running',distance:'5000',time:'25:00',date:'2025-01-01'})).status,303);
     const invalid=await post('/recordes',{action:'save',sport:'running',distance:'5000',time:'erro',date:'2025-01-01'});
     assert.equal(invalid.status,400);
     assert.match(await invalid.text(),/25:00/);
     await stop(); base=await start();
-    const goals=await (await fetch(base+'/api/goals')).json();
+    const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email:'mission@example.com',password:'StrongPass1'})});
+    assert.equal(login.status,200);
+    cookie=cookiesOf(login); csrf=(await login.json()).csrfToken;
+    const goals=await (await fetch(base+'/api/goals',{headers:{Cookie:cookie}})).json();
     assert.equal(goals[0].target,25); assert.equal(goals[0].status,'archived');
-    assert.equal((await (await fetch(base+'/api/prs')).json()).best[0].timeSeconds,1500);
+    assert.equal((await (await fetch(base+'/api/prs',{headers:{Cookie:cookie}})).json()).best[0].timeSeconds,1500);
   } finally {await stop(); rmSync(dir,{recursive:true,force:true});}
 });

@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { dashboardGoalsPanel } from './dashboard-goals.js';
 import { icon } from './icons.js';
+import { accountBar } from './garmin-ui.js';
 const template=gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz',import.meta.url))).toString('utf8');
 const marker='<script id="data" type="text/plain">{}</script>';
 if(!template.includes(marker)) throw new Error('Marcador de dados ausente no template.');
 const logo='data:image/svg+xml;base64,'+readFileSync(new URL('./assets/ldr-logo.svg',import.meta.url)).toString('base64');
-const branded=template.replace('<title>Gavu · Meu painel de treino</title>','<title>LDR · Dashboard</title>')
+const branded=template
+  .replace('connect-src data: blob:;',"connect-src 'self' data: blob:;")
+  .replace("script-src 'sha256-JkO7K/Kunsi1D3va+DJGYzJuZ3wPVzXxBZA0CSEwTqA='","script-src 'self' 'sha256-JkO7K/Kunsi1D3va+DJGYzJuZ3wPVzXxBZA0CSEwTqA='")
+  .replace("form-action 'none';","form-action 'self';")
+  .replace('<title>Gavu · Meu painel de treino</title>','<title>LDR · Dashboard</title>')
   .replace('</head>',`<style>
     .brand-row img,.panel-brand img{display:none!important}
     .brand-row::before,.panel-brand::before{content: "LDR";font:700 28px Arial,sans-serif;letter-spacing:-1px;color:inherit;display:inline-block;padding-left:34px;min-height:28px;background:url("${logo}") no-repeat left center / 28px 28px}
@@ -54,7 +59,8 @@ export function render(data,options={}){
     options.syncError?'<p class="ldr-sync-note">Sincronização indisponível. <a href="/?sync=retry">Tentar novamente</a></p>':'';
   const manual=options.manual?'<p class="ldr-sync-note">Inclui medições manuais</p>':'';
   const page=options.syncing?branded.replace('</head>','<meta http-equiv="refresh" content="4;url=/"></head>'):branded;
+  const acct=options.account?accountBar(options.account):'';
   return page.replace(marker,()=>'<script id="data" type="text/plain">'+json+'</script>')
-    .replace(/<body\b[^>]*>/i,match=>match+navigation)
+    .replace(/<body\b[^>]*>/i,match=>match+navigation+acct)
     .replace('</body>',()=>goals+note+manual+'</body>');
 }

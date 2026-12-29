@@ -1,11 +1,13 @@
 import { icon } from './icons.js';
+import { accountBar } from './garmin-ui.js';
 export const esc=v=>String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const fmt=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(v);
 export const dateLabel=v=>v ? v.slice(0,10).split('-').reverse().join('/') : '—';
 export function statCard(label,value,symbol){
   return `<article class="stat-card"><span class="stat-symbol">${icon(symbol,24)}</span><div><small>${esc(label)}</small><strong>${esc(value)}</strong></div></article>`;
 }
-export function shell(title,active,content,script='') {
+export function shell(title,active,content,script='',account=null) {
+  const acct=account?accountBar(account):'';
   const links=[['/','Dashboard','dashboard'],['/metas','Metas','goals'],['/recordes','Recordes','records']]
     .map(([url,label,symbol])=>`<a href="${url}" ${url===active?'aria-current="page"':''}>${icon(symbol,24)}<span>${label}</span></a>`).join('');
   const symbol=active==='/metas'?'goals':active==='/recordes'?'records':'dashboard';
@@ -39,7 +41,7 @@ export function shell(title,active,content,script='') {
   @media(max-width:760px){.ldr-rail{inset:auto 8px calc(8px + env(safe-area-inset-bottom)) 8px;width:auto;border-radius:24px;padding:5px;gap:0;max-width:420px;margin:auto}
   .ldr-rail .brand{display:none}.ldr-rail nav{display:flex;justify-content:space-around;gap:3px}.ldr-rail nav a{flex:1;padding:5px;font-size:11px}
   .ldr-main{margin:0;padding:20px 14px 95px}.glass,.stat-card{padding:14px}.heading-symbol{width:44px;height:44px;border-radius:14px}.page-heading{gap:10px}}
-  </style></head><body><aside class="ldr-rail"><div class="brand"><img src="/assets/ldr-logo.svg" alt="LDR"></div><nav aria-label="Navegação LDR">${links}</nav></aside>
+  </style></head><body>${acct}<aside class="ldr-rail"><div class="brand"><img src="/assets/ldr-logo.svg" alt="LDR"></div><nav aria-label="Navegação LDR">${links}</nav></aside>
   <main class="ldr-main"><header class="page-heading"><span class="heading-symbol">${icon(symbol,28)}</span><div><div class="eyebrow">LDR · Treino</div><h1>${esc(title)}</h1></div></header>${content}
   ${active!=='/registros'?'<footer class="section"><small><a href="/registros">Medições manuais</a></small></footer>':''}</main>${script}</body></html>`;
 }

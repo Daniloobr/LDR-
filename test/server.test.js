@@ -3,9 +3,24 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
-test('servidor abre LDR sem chave e informa conexão ausente', async () => {
+function cookiePair(res) {
+  const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  return setCookies.map(c => c.split(';')[0]).join('; ');
+}
+
+test('servidor exige login e permite fluxo completo após autenticação', async () => {
   const child = spawn(process.execPath, ['server.js'], {
-    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LDR_DB_PATH: ':memory:', GARMIN_API_KEY: '', GARMIN_PERSONAL_API_KEY: '' },
+    env: {
+      ...process.env,
+      PORT: '0',
+      HOST: '127.0.0.1',
+      LDR_AUTH_STORE: 'sqlite',
+      LDR_DB_PATH: ':memory:',
+      LDR_AUTH_DB_PATH: ':memory:',
+      GARMIN_API_KEY: '',
+      GARMIN_PERSONAL_API_KEY: '',
+      ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   try {
@@ -13,45 +28,97 @@ test('servidor abre LDR sem chave e informa conexão ausente', async () => {
     const port = String(chunk).match(/porta (\d+)/)?.[1];
     assert.ok(port);
     const base = 'http://127.0.0.1:' + port;
-    const page = await fetch(base);
+
+    // Sem sessão: página redireciona para /login e API retorna 401.
+    const unauthPage = await fetch(base, { redirect: 'manual' });
+    assert.equal(unauthPage.status, 302);
+    assert.equal(unauthPage.headers.get('location'), '/login');
+    assert.equal((await fetch(base + '/api/dados')).status, 401);
+    assert.equal((await fetch(base + '/api/status')).status, 401);
+
+    // Cadastro autentica automaticamente.
+    const reg = await fetch(base + '/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Atleta Teste',
+        email: 'atleta@example.com',
+        password: 'Password123',
+        confirmPassword: 'Password123'
+      })
+    });
+    assert.equal(reg.status, 201);
+    const regBody = await reg.json();
+    const cookie = cookiePair(reg);
+    const csrf = regBody.csrfToken;
+    assert.ok(cookie.includes('ldr_session='));
+    assert.ok(csrf);
+
+    const page = await fetch(base, { headers: { Cookie: cookie } });
     assert.equal(page.status, 200);
     assert.ok((await page.text()).includes('<title>LDR · Dashboard</title>'));
-    const status = await fetch(base + '/api/status');
+
+    const status = await fetch(base + '/api/status', { headers: { Cookie: cookie } });
     assert.equal(status.status, 503);
-    assert.match((await status.json()).error, /GARMIN_PERSONAL_API_KEY/);
+    assert.match((await status.json()).error, /Garmin/i);
+
     const save = await fetch(base + '/registros', {
-      method: 'POST', body: new URLSearchParams({ action: 'day', date: '2020-01-01', sleep: '420' }),
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-CSRF-Token': csrf },
+      body: new URLSearchParams({ action: 'day', date: '2020-01-01', sleep: '420' }),
       redirect: 'manual'
     });
     assert.equal(save.status, 303);
-    assert.ok((await (await fetch(base + '/registros')).text()).includes('2020-01-01'));
+    assert.ok((await (await fetch(base + '/registros', { headers: { Cookie: cookie } })).text()).includes('2020-01-01'));
+
     const invalid = await fetch(base + '/registros', {
-      method: 'POST', body: new URLSearchParams({ action: 'day', date: '2020-01-01', sleep: '99999' })
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-CSRF-Token': csrf },
+      body: new URLSearchParams({ action: 'day', date: '2020-01-01', sleep: '99999' })
     });
     assert.equal(invalid.status, 400);
-    const goals = await fetch(base + '/metas');
+
+    const goals = await fetch(base + '/metas', { headers: { Cookie: cookie } });
     assert.equal(goals.status, 200);
     assert.match(await goals.text(), /Metas e objetivos/);
+
     const created = await fetch(base + '/metas', {
-      method: 'POST', redirect: 'manual',
-      body: new URLSearchParams({ action:'save', title:'Sono', metric:'sleep', sport:'all',
-        direction:'at_least', target:'420', start:'2025-01-01', end:'2025-01-31' })
+      method: 'POST',
+      redirect: 'manual',
+      headers: { Cookie: cookie, 'X-CSRF-Token': csrf },
+      body: new URLSearchParams({
+        action: 'save', title: 'Sono', metric: 'sleep', sport: 'all',
+        direction: 'at_least', target: '420', start: '2025-01-01', end: '2025-01-31'
+      })
     });
     assert.equal(created.status, 303);
-    assert.match(await (await fetch(base + '/metas')).text(), /Sono/);
+    assert.match(await (await fetch(base + '/metas', { headers: { Cookie: cookie } })).text(), /Sono/);
+
     const invalidGoal = await fetch(base + '/metas', {
-      method:'POST', body:new URLSearchParams({action:'save',title:'Inválida',metric:'sleep',target:'-1'})
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-CSRF-Token': csrf },
+      body: new URLSearchParams({ action: 'save', title: 'Inválida', metric: 'sleep', target: '-1' })
     });
     assert.equal(invalidGoal.status, 400);
-    assert.equal((await fetch(base + '/inexistente')).status, 404);
+    assert.equal((await fetch(base + '/inexistente', { headers: { Cookie: cookie } })).status, 404);
   } finally {
     child.kill();
   }
 });
 
-test('prévia redireciona ao painel conectado quando há configuração', async () => {
+test('prévia redireciona ao login quando não autenticado', async () => {
   const child = spawn(process.execPath, ['server.js'], {
-    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LDR_DB_PATH: ':memory:', GARMIN_API_KEY: 'test-fixture', GARMIN_PERSONAL_API_KEY: '' },
+    env: {
+      ...process.env,
+      PORT: '0',
+      HOST: '127.0.0.1',
+      LDR_AUTH_STORE: 'sqlite',
+      LDR_DB_PATH: ':memory:',
+      LDR_AUTH_DB_PATH: ':memory:',
+      GARMIN_API_KEY: '',
+      GARMIN_PERSONAL_API_KEY: '',
+      ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   try {
@@ -60,7 +127,7 @@ test('prévia redireciona ao painel conectado quando há configuração', async 
     assert.ok(port);
     const response = await fetch('http://127.0.0.1:' + port + '/preview', { redirect: 'manual' });
     assert.equal(response.status, 302);
-    assert.equal(response.headers.get('location'), '/');
+    assert.equal(response.headers.get('location'), '/login');
   } finally {
     child.kill();
   }
