@@ -11,6 +11,7 @@ import { manualPr, bestMarks } from './prs.js';
 import { prsPage } from './prs-page.js';
 import { recalculate } from './pr-sync.js';
 import { openSupabaseStore } from './supabase-store.js';
+import { loginPage } from './login-page.js';
 import { readFileSync } from 'node:fs';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -197,6 +198,14 @@ const server = createServer(async (req, res) => {
       } catch (error) { return json(400, { error: error.message }); }
     }
     if (req.method !== 'GET') return json(405, { error: 'Método não permitido.' });
+    if (path==='/login') {
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      return res.end(loginPage());
+    }
+    if (path==='/assets/endurance-hero.svg') {
+      res.writeHead(200,{'Content-Type':'image/svg+xml'});
+      return res.end(readFileSync(new URL('./assets/endurance-hero.svg',import.meta.url)));
+    }
     if (path === '/assets/ldr-logo.svg') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
       return res.end(readFileSync(new URL('./assets/ldr-logo.svg', import.meta.url)));
