@@ -130,6 +130,20 @@
         }
       });
     }
+
+    document.addEventListener('submit', e => {
+      const form = e.target;
+      if (!(form instanceof HTMLFormElement) || form.id === 'ldr-garmin-connect-form') return;
+      if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+      if (e.defaultPrevented) return;
+      if (form.dataset.ldrSubmitting === 'true') {
+        e.preventDefault();
+        return;
+      }
+      form.dataset.ldrSubmitting = 'true';
+      const btn = e.submitter || form.querySelector('button[type="submit"], button:not([type])');
+      if (btn instanceof HTMLButtonElement) btn.disabled = true;
+    });
   }
 
   if (document.readyState === 'loading') {

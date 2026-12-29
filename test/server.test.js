@@ -103,6 +103,28 @@ test('servidor exige login e permite fluxo completo após autenticação', async
     const badEditGoal = await fetch(base + '/metas?editar=abc', { headers: { Cookie: cookie } });
     assert.equal(badEditGoal.status, 400);
     assert.match(await badEditGoal.text(), /Meta inválida/);
+
+    const dupPayload = JSON.stringify({
+      title: 'Meta Duplo Clique', metric: 'sessions', sport: 'running',
+      period: 'weekly', direction: 'at_least', target: 3, start: '2025-01-01', end: '2025-01-07'
+    });
+    const [dc1, dc2] = await Promise.all([
+      fetch(base + '/api/goals', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
+        body: dupPayload
+      }),
+      fetch(base + '/api/goals', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
+        body: dupPayload
+      })
+    ]);
+    assert.equal(dc1.status, 201);
+    assert.equal(dc2.status, 201);
+    const goalsList = await (await fetch(base + '/api/goals', { headers: { Cookie: cookie } })).json();
+    assert.equal(goalsList.filter(g => g.title === 'Meta Duplo Clique').length, 1);
+
     assert.equal((await fetch(base + '/inexistente', { headers: { Cookie: cookie } })).status, 404);
   } finally {
     child.kill();

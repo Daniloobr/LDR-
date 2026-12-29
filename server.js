@@ -71,6 +71,33 @@ function getAuthDb() {
 const userDataCache = new Map();
 const userPendingSync = new Map();
 const userSyncState = new Map();
+const userWriteLocks = new Map();
+
+async function withUserWriteLock(userId, fn) {
+  const previous = userWriteLocks.get(userId) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  userWriteLocks.set(userId, current);
+  await previous.catch(() => {});
+  try { return await fn(); }
+  finally {
+    release();
+    if (userWriteLocks.get(userId) === current) userWriteLocks.delete(userId);
+  }
+}
+
+function findDuplicateActiveGoal(goals, candidate) {
+  return goals.find(g => !g.archived &&
+    g.title === candidate.title &&
+    g.metric === candidate.metric &&
+    g.sport === candidate.sport &&
+    g.period === candidate.period &&
+    g.start === candidate.start &&
+    g.end === candidate.end &&
+    g.target === candidate.target &&
+    g.direction === candidate.direction &&
+    (g.prDistance ?? null) === (candidate.prDistance ?? null));
+}
 
 // Limitadores de taxa para proteção contra força bruta e abuso.
 const loginLimiterByKey = new RateLimiter({ windowMs: 60_000, maxAttempts: 5, baseBlockMs: 60_000, maxBlockMs: 30 * 60_000 });
@@ -682,8 +709,13 @@ export async function handleRequest(req, res) {
         try {
           const form = await formBody(req);
           if (!verifyCsrf(req, session, form.get('_csrf'))) return json(403, { error: 'Token CSRF inválido.' });
-          const goal = parseAdvancedGoal(form, userStore.prs());
-          return json(201, { id: await userStore.saveGoal(goal) });
+          const result = await withUserWriteLock(user.id, async () => {
+            const goal = parseAdvancedGoal(form, userStore.prs());
+            const existing = findDuplicateActiveGoal(userStore.goals(), goal);
+            if (existing) return { id: existing.id, deduplicated: true };
+            return { id: await userStore.saveGoal(goal) };
+          });
+          return json(201, result);
         } catch (error) { return json(400, { error: error.message }); }
       }
       const match = path.match(/^\/api\/goals\/([1-9]\d*)$/);
@@ -759,10 +791,17 @@ export async function handleRequest(req, res) {
         if (!verifyCsrf(req, session, form.get('_csrf'))) return json(403, { error: 'Token CSRF inválido.' });
         const action = form.get('action');
         if (action === 'save') {
-          const id = form.get('id') ? goalId(form.get('id')) : undefined;
-          const previous = id ? userStore.goals().find(g => g.id === id) : undefined;
-          if (id && !previous) throw new Error('Meta não encontrada.');
-          await userStore.saveGoal(parseAdvancedGoal(form, userStore.prs(), previous), id);
+          await withUserWriteLock(user.id, async () => {
+            const id = form.get('id') ? goalId(form.get('id')) : undefined;
+            const previous = id ? userStore.goals().find(g => g.id === id) : undefined;
+            if (id && !previous) throw new Error('Meta não encontrada.');
+            const goal = parseAdvancedGoal(form, userStore.prs(), previous);
+            if (!id) {
+              const existing = findDuplicateActiveGoal(userStore.goals(), goal);
+              if (existing) return;
+            }
+            await userStore.saveGoal(goal, id);
+          });
         } else if (action === 'archive' || action === 'restore') {
           await userStore.archiveGoal(goalId(form.get('id')), action === 'archive');
         } else if (action === 'achieve') {
