@@ -174,7 +174,13 @@ async function htmlResponse(req, res, html, status = 200) {
 function injectAccountBar(html, account) {
   if (!account) return html;
   const bar = accountBar(account);
-  return html.replace(/<body\b[^>]*>/i, m => m + bar);
+  let out = html.replace(/<body\b[^>]*>/i, m => m + bar);
+  if (account.csrfToken) {
+    const safeCsrf = String(account.csrfToken).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const csrfInput = `<input type="hidden" name="_csrf" value="${safeCsrf}">`;
+    out = out.replace(/<form\b[^>]*method=["']?post["']?[^>]*>/gi, m => m + csrfInput);
+  }
+  return out;
 }
 
 function setSessionCookies(req, res, sessionToken, csrfToken) {
@@ -551,6 +557,7 @@ export async function handleRequest(req, res) {
     // Proteção CSRF para rotas autenticadas que alteram estado.
     const isMutating = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method);
     if (isMutating && !verifyOrigin(req)) {
+      logger.warn('origin_rejected', { userId: user.id, path, origin: req.headers.origin || null, host: req.headers.host || null });
       return json(403, { error: 'Origem da requisição não permitida.' });
     }
 

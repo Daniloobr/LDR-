@@ -115,12 +115,16 @@ export function verifyOrigin(req, env = process.env) {
   const origin = req.headers.origin;
   const referer = req.headers.referer;
   const host = req.headers.host;
+  const forwardedHost = typeof req.headers['x-forwarded-host'] === 'string'
+    ? req.headers['x-forwarded-host'].split(',')[0].trim()
+    : '';
   const configured = allowedOrigin(env);
   const checkUrl = value => {
     try {
       const parsed = new URL(value);
       if (configured && parsed.origin === configured) return true;
       if (host && parsed.host === host) return true;
+      if (forwardedHost && parsed.host === forwardedHost) return true;
       return false;
     } catch { return false; }
   };
