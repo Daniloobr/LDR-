@@ -100,6 +100,9 @@ test('servidor exige login e permite fluxo completo após autenticação', async
       body: new URLSearchParams({ action: 'save', title: 'Inválida', metric: 'sleep', target: '-1' })
     });
     assert.equal(invalidGoal.status, 400);
+    const badEditGoal = await fetch(base + '/metas?editar=abc', { headers: { Cookie: cookie } });
+    assert.equal(badEditGoal.status, 400);
+    assert.match(await badEditGoal.text(), /Meta inválida/);
     assert.equal((await fetch(base + '/inexistente', { headers: { Cookie: cookie } })).status, 404);
   } finally {
     child.kill();

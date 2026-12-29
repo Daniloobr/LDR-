@@ -802,9 +802,18 @@ export async function handleRequest(req, res) {
     if (path === '/metas') {
       if (cred?.status === 'connected') { try { await syncUserGarmin(user.id); } catch {} }
       const edit = urlObj.searchParams.get('editar');
-      const editId = edit ? goalId(edit) : undefined;
-      const html = injectAccountBar(goalsPage(userStore, todayLocal(), { editId, suggest: urlObj.searchParams.has('sugestao') }), accountCtx);
-      return htmlResponse(req, res, html);
+      let editId;
+      let editError;
+      if (edit) {
+        try { editId = goalId(edit); }
+        catch (err) { editError = err.message; }
+      }
+      const html = injectAccountBar(goalsPage(userStore, todayLocal(), {
+        editId,
+        error: editError,
+        suggest: urlObj.searchParams.has('sugestao')
+      }), accountCtx);
+      return htmlResponse(req, res, html, editError ? 400 : 200);
     }
     if (path === '/recordes') {
       const q = urlObj.searchParams;
