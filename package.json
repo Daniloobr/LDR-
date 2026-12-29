@@ -13,7 +13,8 @@
     "test:acceptance": "node scripts/acceptance.js",
     "db:backup": "node scripts/backup.js",
     "db:migrate": "node scripts/migrate-supabase.js",
-    "db:account:create": "node scripts/create-account-state.js"
+    "db:account:create": "node scripts/create-account-state.js",
+    "db:check": "node --env-file=.env scripts/check-supabase.js"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.223.0"

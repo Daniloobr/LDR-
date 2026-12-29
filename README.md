@@ -41,6 +41,14 @@ A Garmin documenta o [download de atividades na Personal API](https://developer.
 
 ## Banco e migração
 
+Para verificar a conexão configurada no ambiente local, execute
+
+```powershell
+npm run db:check
+```
+
+A verificação consulta somente a disponibilidade da tabela `ldr_state`, sem retornar registros. A aplicação ainda precisa da integração individual de contas antes de ser compartilhada.
+
 ### Preparação para várias contas
 
 O adaptador pode armazenar um estado independente por identificador de conta. O modo antigo continua usando o estado `personal` quando `LDR_ACCOUNT_ID` está vazio. As coleções incluem metas, recordes, medições e históricos.
