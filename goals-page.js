@@ -1,6 +1,6 @@
 import { shell, esc, fmt, dateLabel, statCard } from './ui.js';
 import { icon } from './icons.js';
-import { allMetrics, periods, types, goalResults } from './goals-v2.js';
+import { allMetrics, periods, types, goalResults, calendarGoalRange } from './goals-v2.js';
 import { sports } from './goals.js';
 import { distances, distanceLabel, secondsText } from './prs.js';
 import { shiftDate } from './transform.js';
@@ -62,7 +62,7 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     <label>Esporte<select name="sport" id="sport">${options(sports,v.sport)}</select></label>
     <label>Distância do PR<select name="prDistance" id="prd">${prOptions}</select></label>
     <label>Direção<select name="direction" id="direction">${options({at_least:'Pelo menos',at_most:'No máximo'},v.direction)}</select></label>
-    <label>Período<select name="period">${options(periods,v.period)}</select></label>
+    <label>Período<select name="period" id="goal-period">${options(periods,v.period)}</select></label>
     <label id="number-target" ${timed?'hidden':''}>Alvo numérico<input required name="target" type="number" min="0.1" max="100000" step="any" value="${esc(v.target)}" ${timed?'disabled':''}></label>
     <label id="time-target" ${timed?'':'hidden'}>Tempo alvo<input name="targetTime" type="text" inputmode="text" placeholder="25:00" pattern="[0-9]{1,3}:[0-9]{2}(:[0-9]{2})?" value="${esc(timeValue)}" ${timed?'required':'disabled'}></label>
     <label>Início<input required name="start" type="date" value="${esc(v.start)}"></label>
@@ -89,8 +89,10 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
       'Informe o alvo em '+(units[metric.value] || 'unidades da métrica')+'.';
     if(health) sport.value='all';
     sport.disabled=health;
-    for(const o of sport.options) o.disabled=endurance && ['all','strength'].includes(o.value);
+    for(const o of sport.options) o.disabled=(endurance && ['all','strength'].includes(o.value)) ||
+      (metric.value==='distance' && o.value==='strength');
     if(endurance && ['all','strength'].includes(sport.value)) sport.value='running';
+    if(metric.value==='distance' && sport.value==='strength') sport.value='all';
     if(endurance) direction.value='at_most'; else if(!health) direction.value='at_least';
     direction.disabled=!health;
     prd.disabled=metric.value!=='pr_time';
@@ -98,6 +100,14 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     if(prd.selectedOptions[0]?.disabled) prd.selectedIndex=[...prd.options].findIndex(o=>!o.disabled);
   }
   metric.onchange=update; sport.onchange=update; update();
+  const rangeFor=${calendarGoalRange.toString()};
+  const start=document.querySelector('[name="start"]'), end=document.querySelector('[name="end"]');
+  document.getElementById('goal-period').onchange=event=>{
+    const range=rangeFor(start.value,event.target.value);
+    if(range) {start.value=range.start; end.value=range.end;}
+  };
+  start.onchange=()=>{end.min=start.value;};
+  end.min=start.value;
   function filter(){for(const card of document.querySelectorAll('.goal')) card.hidden=
     [['type','ft'],['sport','fs'],['period','fp']].some(([k,id])=>document.getElementById(id).value && card.dataset[k]!==document.getElementById(id).value);
     for(const group of document.querySelectorAll('.goal-group')) group.hidden=![...group.querySelectorAll('.goal')].some(c=>!c.hidden);}

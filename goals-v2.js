@@ -5,6 +5,24 @@ import { shiftDate } from './transform.js';
 export const periods={weekly:'Semanal',monthly:'Mensal',quarterly:'Trimestral',yearly:'Anual',custom:'Personalizado'};
 export const types={PR:'Recorde pessoal',DISTANCE:'Distância',FREQUENCY:'Frequência',DURATION:'Duração',HEALTH:'Saúde'};
 export const allMetrics={...metrics,pace:{label:'Pace médio',unit:'s/km ou s/100 m',kind:'average'},pr_time:{label:'Tempo de recorde',unit:'s',kind:'pr'}};
+// Datas do período escolhido no formulário, calculadas em UTC para evitar mudanças por fuso.
+export function calendarGoalRange(date, period) {
+  if (typeof date!=='string' || !/^\d{4}-\d\d-\d\d$/.test(date) ||
+    !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date ||
+    !['weekly','monthly','quarterly','yearly'].includes(period)) return null;
+  const shift=(value,days)=>{const d=new Date(value+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10);};
+  if (period==='weekly') {
+    const day=new Date(date+'T12:00:00Z').getUTCDay();
+    const start=shift(date,-((day+6)%7));
+    return {start,end:shift(start,6)};
+  }
+  const year=Number(date.slice(0,4)), month=Number(date.slice(5,7))-1;
+  const first=period==='yearly'?0:period==='quarterly'?Math.floor(month/3)*3:month;
+  const months=period==='yearly'?12:period==='quarterly'?3:1;
+  const start=new Date(Date.UTC(year,first,1,12)).toISOString().slice(0,10);
+  const next=new Date(Date.UTC(year,first+months,1,12)).toISOString().slice(0,10);
+  return {start,end:shift(next,-1)};
+}
 export function parseAdvancedGoal(form, marks=[], previous) {
   form=new URLSearchParams(form);
   if (!form.has('start') && form.has('startDate')) form.set('start',form.get('startDate'));

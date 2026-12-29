@@ -47,7 +47,11 @@ export function transform({ sleep = [], hrv = [], summaries = [], battery = [], 
   }
   for (const item of summaries) {
     const day = byDate.get(item.calendarDate);
-    if (day) put(day, 'rest', item.restingHeartRate);
+    if (day) {
+      put(day, 'rest', item.restingHeartRate);
+      put(day, 'ready', item.ready ?? item.trainingReadinessScore);
+      put(day, 'strain', item.strain);
+    }
   }
   const seen = new Set();
   const sessions = [];
@@ -62,6 +66,7 @@ export function transform({ sleep = [], hrv = [], summaries = [], battery = [], 
     put(r, 'durationMinutes', metrics.duration, 1 / 60);
     put(r, 'distanceKm', metrics.distance, 1 / 1000);
     put(r, 'averagePowerWatts', metrics.averagePower ?? metrics.avgPower);
+    put(r, 'averageSpeedKmh', metrics.averageSpeed, 3.6);
     put(r, 'calories', metrics.calories);
     if (sport === 'swimming' && number(metrics.averageSpeed) && metrics.averageSpeed > 0)
       r.averagePaceSecondsPer100 = 100 / metrics.averageSpeed;
