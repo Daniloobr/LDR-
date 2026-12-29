@@ -56,7 +56,16 @@ const port = Number(process.env.PORT || 3000);
 const period = Number(process.env.PERIOD_DAYS || 30);
 const todayLocal = () => localDate(new Date(), process.env.GARMIN_ZONE || 'America/Sao_Paulo');
 
-const authDb = await openAuthDb(process.env);
+let authDbPromise;
+function getAuthDb() {
+  if (!authDbPromise) {
+    authDbPromise = openAuthDb(process.env).catch(err => {
+      authDbPromise = undefined;
+      throw err;
+    });
+  }
+  return authDbPromise;
+}
 
 // Caches e estados isolados estritamente por userId (nenhum singleton compartilhado entre contas).
 const userDataCache = new Map();
@@ -190,6 +199,7 @@ function clearSessionCookies(req, res) {
 }
 
 async function createAndSetSession(req, res, userId) {
+  const authDb = await getAuthDb();
   const rawToken = generateToken(32);
   const csrfToken = generateToken(24);
   const tokenHash = hashToken(rawToken);
@@ -202,6 +212,7 @@ async function createAndSetSession(req, res, userId) {
 }
 
 async function resolveSession(req) {
+  const authDb = await getAuthDb();
   const cookies = parseCookies(req.headers.cookie);
   const rawToken = cookies[SESSION_COOKIE_NAME];
   if (!rawToken || rawToken.length < 16) return null;
@@ -212,6 +223,7 @@ async function resolveSession(req) {
 }
 
 async function getUserGarminClientForSync(userId) {
+  const authDb = await getAuthDb();
   const cred = await authDb.getGarminCredentials(userId);
   if (!cred) return { cred: null, client: null };
   if (cred.status !== 'connected') return { cred, client: null };
@@ -240,6 +252,7 @@ async function syncUserGarmin(userId, { force = false } = {}) {
   if (userPendingSync.has(userId)) return userPendingSync.get(userId);
 
   const task = (async () => {
+    const authDb = await getAuthDb();
     const { cred, client } = await getUserGarminClientForSync(userId);
     if (!cred) throw new GarminAuthError('Conta Garmin não conectada.', 400);
     if (cred.status !== 'connected' || !client) {
@@ -291,6 +304,7 @@ function maybeStartUserSync(userId, cred) {
 }
 
 async function userDashboardData(userId, userStore) {
+  const authDb = await getAuthDb();
   const cred = await authDb.getGarminCredentials(userId);
   let base = userStore.latest();
   if (cred?.status === 'connected') {
@@ -307,7 +321,7 @@ async function userDashboardData(userId, userStore) {
   return addManualDays(base, userStore.listDays());
 }
 
-const server = createServer(async (req, res) => {
+export async function handleRequest(req, res) {
   applySecurityHeaders(req, res);
   const urlObj = new URL(req.url, 'http://localhost');
   const path = urlObj.pathname;
@@ -327,10 +341,11 @@ const server = createServer(async (req, res) => {
     // ── HEALTHCHECK ──
     if (req.method === 'GET' && path === '/health') {
       try {
+        const authDb = await getAuthDb();
         const db = await authDb.healthCheck();
         return json(200, { status: 'ok', db: db.ok ? 'ok' : 'error', driver: db.driver });
-      } catch {
-        return json(503, { status: 'degraded', db: 'error' });
+      } catch (err) {
+        return json(503, { status: 'degraded', db: 'error', error: err?.message?.startsWith('Configure ') ? err.message : 'Banco indisponível.' });
       }
     }
 
@@ -347,6 +362,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
       return res.end(accountBarJs);
     }
+
+    const authDb = await getAuthDb();
 
     // ── ROTAS PÚBLICAS DE AUTENTICAÇÃO ──
     if (path === '/api/auth/register' && req.method === 'POST') {
@@ -837,15 +854,22 @@ const server = createServer(async (req, res) => {
     logger.error('request_error', { method: req.method, path, message: error?.message });
     return json(500, { error: error.message?.startsWith('Configure ') ? error.message : 'Não foi possível concluir a operação.' });
   }
-});
-
-const host = process.env.HOST || '127.0.0.1';
-server.listen(port, host, () => console.log('LDR disponível na porta ' + server.address().port));
-
-async function shutdown() {
-  server.close();
-  try { await authDb.close(); } catch {}
-  process.exit(0);
 }
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+
+const server = createServer(handleRequest);
+if (!process.env.VERCEL) {
+  await getAuthDb();
+  const host = process.env.HOST || '127.0.0.1';
+  server.listen(port, host, () => console.log('LDR disponível na porta ' + server.address().port));
+
+  async function shutdown() {
+    server.close();
+    try {
+      const db = await getAuthDb();
+      await db.close();
+    } catch {}
+    process.exit(0);
+  }
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}

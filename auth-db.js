@@ -150,9 +150,13 @@ function createUserStoreCache(adapter) {
   const handles = new Map();
   const queues = new Map();
 
-  async function loadHandle(userId) {
+  async function loadHandle(userId, forceRefresh = Boolean(process.env.VERCEL)) {
     const existing = handles.get(userId);
-    if (existing) return existing;
+    if (existing && !forceRefresh) return existing;
+    if (existing && forceRefresh) {
+      existing.mirror.close();
+      handles.delete(userId);
+    }
     const row = await adapter.getUserData(userId);
     const payload = row ? normalizeUserPayload(row.payload) : emptyUserPayload();
     const revision = row ? Number(row.revision) : 0;
@@ -1023,8 +1027,11 @@ export async function openAuthDb(env = process.env) {
   if (mode === 'postgres' || (!mode && env.DATABASE_URL)) {
     return openPostgresAuthDb(env.DATABASE_URL);
   }
-  if (mode === 'supabase') {
+  if (mode === 'supabase' || (!mode && env.SUPABASE_URL && env.SUPABASE_SECRET_KEY)) {
     return openSupabaseRestAuthDb({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY });
+  }
+  if (env.VERCEL || env.NODE_ENV === 'production') {
+    throw new Error('Configure SUPABASE_URL e SUPABASE_SECRET_KEY (ou DATABASE_URL) no ambiente de produção.');
   }
   if (mode === 'sqlite' || !mode) {
     return openSqliteAuthDb(env.LDR_AUTH_DB_PATH || (env.LDR_DB_PATH === ':memory:' ? ':memory:' : './data/ldr-auth.sqlite'));
