@@ -9,7 +9,15 @@ export function supabaseConfig(env=process.env) {
     throw new Error('URL do Supabase inválida.');
   return {url:parsed.origin,key};
 }
-export function remoteClient(config=supabaseConfig(), request=fetch) {
+export function accountStateId(accountId) {
+  if (!accountId) return 'personal';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId))
+    throw new Error('Identificador de conta inválido.');
+  return 'user:' + accountId.toLowerCase();
+}
+export function remoteClient(config=supabaseConfig(), request=fetch, accountId=process.env.LDR_ACCOUNT_ID) {
+  const stateId=accountStateId(accountId);
+  const selection='?id=eq.'+encodeURIComponent(stateId);
   async function call(method, query='', body, prefer) {
     const response=await request(config.url + '/rest/v1/ldr_state' + query, {
       method, headers:{apikey:config.key,'Content-Type':'application/json',...(prefer ? {Prefer:prefer} : {})},
@@ -20,10 +28,10 @@ export function remoteClient(config=supabaseConfig(), request=fetch) {
     return text ? JSON.parse(text) : null;
   }
   return {
-    async read() { return (await call('GET','?id=eq.personal&select=id,revision,payload'))?.[0] || null; },
-    async create(payload) { await call('POST','?on_conflict=id',{id:'personal',revision:0,payload},'resolution=ignore-duplicates,return=minimal'); },
+    async read() { return (await call('GET',selection+'&select=id,revision,payload'))?.[0] || null; },
+    async create(payload) { await call('POST','?on_conflict=id',{id:stateId,revision:0,payload},'resolution=ignore-duplicates,return=minimal'); },
     async update(revision,payload) {
-      const rows=await call('PATCH','?id=eq.personal&revision=eq.'+revision,{revision:revision+1,payload},'return=representation');
+      const rows=await call('PATCH',selection+'&revision=eq.'+revision,{revision:revision+1,payload},'return=representation');
       if (!rows?.length) throw new Error('O banco mudou em outra instância. Reinicie o LDR antes de tentar novamente.');
     }
   };

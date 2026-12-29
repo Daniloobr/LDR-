@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { openStore } from '../store.js';
 import { remoteClient } from '../supabase-store.js';
 
@@ -15,7 +16,8 @@ try {
   const store=openStore(source);
   let payload;
   try { payload=store.exportState(); } finally { store.close(); }
-  const client=remoteClient();
+  const newAccount=process.argv.includes('--new-account') ? randomUUID() : undefined;
+  const client=remoteClient(undefined,fetch,newAccount);
   const canonical=x=>Array.isArray(x)?x.map(canonical):x && typeof x==='object'?
     Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
   const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
@@ -25,6 +27,7 @@ try {
   const verified=await client.read();
   if (!verified || !equal(verified.payload,payload)) throw new Error('Conferência da migração falhou.');
   console.log('Migração conferida. Backup local criado.');
+  if (newAccount) console.log('Identificador da nova conta: '+newAccount);
   console.log(JSON.stringify(Object.fromEntries(Object.entries(payload).map(([k,v])=>[k,v.length])),null,2));
 } catch(error) {
   console.error(error.message.startsWith('Banco ') || error.message.startsWith('Supabase ') ||

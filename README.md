@@ -41,6 +41,26 @@ A Garmin documenta o [download de atividades na Personal API](https://developer.
 
 ## Banco e migração
 
+### Preparação para várias contas
+
+O adaptador pode armazenar um estado independente por identificador de conta. O modo antigo continua usando o estado `personal` quando `LDR_ACCOUNT_ID` está vazio. As coleções incluem metas, recordes, medições e históricos.
+
+Para criar um estado vazio em um projeto Supabase já configurado, execute localmente
+
+```powershell
+node --env-file=.env scripts/create-account-state.js
+```
+
+Para copiar o banco local para um novo identificador, com backup e conferência, execute
+
+```powershell
+node --env-file=.env scripts/migrate-supabase.js --new-account
+```
+
+O identificador retornado pode ser usado em `LDR_ACCOUNT_ID` para selecionar esse estado em uma instância dedicada. Ele não funciona como senha ou login.
+
+**O aplicativo ainda usa uma única conta e uma única conexão Garmin por processo.** O cadastro acima cria somente os dados da conta. O uso simultâneo por amigos ainda depende de integração de identidade, conexão Garmin individual e validação do acesso de cada pessoa. Não publique a instância pessoal como serviço compartilhado.
+
 O modo padrão usa `data/ldr.sqlite`. O adaptador Supabase usa a Data API e mantém as coleções do aplicativo em um documento JSONB versionado na tabela `ldr_state`. Isso simplifica a instalação pessoal e a migração. Cada alteração envia o estado completo, portanto esta estrutura tem limites para históricos muito grandes. Use uma única instância local por vez. Uma alteração concorrente pode exigir reiniciar o aplicativo.
 
 O arquivo `supabase/schema.sql` define a estrutura da tabela. A configuração de controle de acesso do projeto Supabase ainda precisa ser concluída e verificada antes de armazenar dados pessoais. Não execute a migração de dados reais enquanto essa etapa estiver pendente.
