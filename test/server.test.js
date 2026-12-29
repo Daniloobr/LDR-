@@ -80,6 +80,7 @@ test('servidor exige login e permite fluxo completo após autenticação', async
 
     const goals = await fetch(base + '/metas', { headers: { Cookie: cookie } });
     assert.equal(goals.status, 200);
+    assert.match(goals.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
     assert.match(await goals.text(), /Metas e objetivos/);
 
     const created = await fetch(base + '/metas', {
