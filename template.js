@@ -1,15 +1,29 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { dashboardGoalsPanel } from './dashboard-goals.js';
 import { icon } from './icons.js';
 import { accountBar } from './garmin-ui.js';
-const template=gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz',import.meta.url))).toString('utf8');
+const rawTemplate=gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz',import.meta.url))).toString('utf8');
 const marker='<script id="data" type="text/plain">{}</script>';
-if(!template.includes(marker)) throw new Error('Marcador de dados ausente no template.');
+if(!rawTemplate.includes(marker)) throw new Error('Marcador de dados ausente no template.');
+const abOriginal='function Ab(t,e,r){return(Object.hasOwn(JA,t)?e?.[t]:r?.[t])??Jwe}';
+const abFixed='function Ab(t,e,r){let d=(Object.hasOwn(JA,t)?e?.[t]:r?.[t]);if(!d)return Jwe;let s=Array.isArray(d.sessions)?d.sessions:Array.isArray(d.contributors)?d.contributors:[],st=d.state??Jwe.state,rec=d.recovery??(d.recoversAt&&!Number.isNaN(Date.parse(d.recoversAt))?new Intl.DateTimeFormat("pt-BR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(d.recoversAt)):Jwe.recovery);return{...Jwe,...d,state:st,sessions:s,recovery:rec}}';
+const origScriptHash='JkO7K/Kunsi1D3va+DJGYzJuZ3wPVzXxBZA0CSEwTqA=';
+let template=rawTemplate;
+let scriptHash=origScriptHash;
+if(template.includes(abOriginal)){
+  template=template.replace(abOriginal,abFixed);
+  const scriptMatches=[...template.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const mainScript=scriptMatches.find(m=>!m[1].includes('type="text/plain"')&&m[2].includes('function Ab('));
+  if(mainScript){
+    scriptHash=createHash('sha256').update(mainScript[2]).digest('base64');
+  }
+}
 const logo='data:image/svg+xml;base64,'+readFileSync(new URL('./assets/ldr-logo.svg',import.meta.url)).toString('base64');
 const branded=template
   .replace('connect-src data: blob:;',"connect-src 'self' data: blob:;")
-  .replace("script-src 'sha256-JkO7K/Kunsi1D3va+DJGYzJuZ3wPVzXxBZA0CSEwTqA='","script-src 'self' 'sha256-JkO7K/Kunsi1D3va+DJGYzJuZ3wPVzXxBZA0CSEwTqA='")
+  .replace(`script-src 'sha256-${origScriptHash}'`,`script-src 'self' 'sha256-${scriptHash}'`)
   .replace("form-action 'none';","form-action 'self';")
   .replace('<title>Gavu · Meu painel de treino</title>','<title>LDR · Dashboard</title>')
   .replace('</head>',`<style>
