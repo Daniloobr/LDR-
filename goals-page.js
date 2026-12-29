@@ -1,76 +1,93 @@
-import { metrics, sports, progressFor } from './goals.js';
+import { shell, esc, fmt, dateLabel } from './ui.js';
+import { allMetrics, periods, types, goalResults } from './goals-v2.js';
+import { sports } from './goals.js';
+import { distances, distanceLabel, secondsText } from './prs.js';
 import { shiftDate } from './transform.js';
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({
-  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-}[c]));
-const fmt = value => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(value);
-const dateLabel = date => date.split('-').reverse().join('/');
-const options = (items, selected) => Object.entries(items).map(([key, item]) =>
-  `<option value="${key}" ${key === selected ? 'selected' : ''}>${escape(item.label || item)}</option>`).join('');
-export function goalsPage(store, today, { editId, error = '', form } = {}) {
-  const goals = store.goals();
-  const editing = goals.find(g => g.id === editId && !g.archived);
-  const weekday = new Date(today + 'T12:00:00Z').getUTCDay();
-  const monday = shiftDate(today, -((weekday + 6) % 7));
-  const defaults = { title:'', metric:'sessions', sport:'all', direction:'at_least', target:'', start:monday, end:shiftDate(monday,6) };
-  const values = form ? Object.fromEntries(form) : editing || defaults;
-  const id = editing?.id || (form?.get('id') || '');
-  const cards = goals.map(g => {
-    const history = store.history(g.start, g.end < today ? g.end : today);
-    const progress = progressFor(g, history.days, history.sessions, today);
-    const state = g.archived ? 'Arquivada' : today < g.start ? 'Agendada' : today > g.end ? 'Encerrada' : 'Em andamento';
-    const metric = metrics[g.metric];
-    const comparison = g.direction === 'at_most' ? 'até' : 'pelo menos';
-    return `<article class="card">
-      <div class="top"><span class="tag">${state}</span><span class="muted">${dateLabel(g.start)} – ${dateLabel(g.end)}</span></div>
-      <h3>${escape(g.title)}</h3><p>${escape(metric.label)} · ${comparison} ${fmt(g.target)} ${metric.unit}${metric.kind === 'sum' ? ' · ' + sports[g.sport] : ''}</p>
-      ${progress.value == null ? '<p class="muted">Sem medições disponíveis neste período.</p>' :
-        `<div class="result"><strong>${fmt(progress.value)} ${metric.unit}</strong><span>${fmt(progress.percent)}% do alvo</span></div>
-        <div class="track" role="progressbar" aria-label="Progresso da meta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress.percent)}"><i style="width:${progress.percent}%"></i></div>
-        <small>${progress.samples} ${metric.kind === 'average' ? 'dias com medição' : 'sessões com dados'} no período observado.</small>`}
-      <div class="actions">${g.archived ? '' : `<a href="/metas?editar=${g.id}#formulario">Editar</a>`}
-      <form method="post" action="/metas"><input type="hidden" name="action" value="${g.archived ? 'restore' : 'archive'}"><input type="hidden" name="id" value="${g.id}"><button class="quiet">${g.archived ? 'Restaurar' : 'Arquivar'}</button></form></div>
-    </article>`;
+const statusNames={active:'Ativa',achieved:'Atingida',missed:'Encerrada sem atingir',archived:'Arquivada'};
+const options=(items,selected)=>Object.entries(items).map(([k,v])=>`<option value="${esc(k)}" ${k===selected?'selected':''}>${esc(v.label || v)}</option>`).join('');
+export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
+  const goals=goalResults(store,today);
+  const editing=goals.find(g=>g.id===editId && g.status!=='archived');
+  const weekday=(new Date(today+'T12:00:00Z').getUTCDay()+6)%7;
+  const monday=shiftDate(today,-weekday);
+  const history=store.history(shiftDate(today,-6),today);
+  const count=history.sessions.filter(s=>s.done).length;
+  const defaults={title:'',metric:'sessions',sport:'all',direction:'at_least',target:'',period:'weekly',start:monday,end:shiftDate(monday,6)};
+  if (suggest && count) Object.assign(defaults,{title:'Sessões por semana',target:count});
+  const v=form?Object.fromEntries(form):editing || defaults;
+  const id=editing?.id || form?.get('id') || '';
+  const active=goals.filter(g=>g.status==='active').length, achieved=goals.filter(g=>g.status==='achieved').length;
+  const percentages=goals.filter(g=>g.status!=='archived').map(g=>g.progress.percent).filter(Number.isFinite);
+  const avg=percentages.length?fmt(percentages.reduce((a,b)=>a+b,0)/percentages.length)+'%':'—';
+  const cards=goals.map(g=>{
+    const metric=allMetrics[g.metric], p=g.progress;
+    const unit=g.metric==='pace'?(g.sport==='swimming'?'s/100 m':'s/km'):metric.unit;
+    const display=n=>g.metric==='pr_time'?secondsText(n):fmt(n)+' '+unit;
+    return {type:g.type,html:`<article class="glass goal" data-type="${g.type}" data-sport="${g.sport}" data-period="${g.period}">
+      <div class="row"><span class="tag">${statusNames[g.status]}</span><small>${periods[g.period]}</small></div>
+      <h3>${esc(g.title)}</h3><p>${esc(types[g.type])} · ${esc(sports[g.sport] || g.sport)}</p>
+      <p>Alvo ${display(g.target)}${g.metric==='pr_time'?' · '+distanceLabel(g.sport,g.prDistance):''}</p>
+      <small>${dateLabel(g.startDate)} a ${dateLabel(g.endDate)}</small>
+      ${g.metric==='pr_time'? `<p>Baseline ${g.baseline==null?'sem marca':secondsText(g.baseline)} · PR atual ${g.currentPr==null?'sem marca':secondsText(g.currentPr)}</p>`:''}
+      ${p.value==null?'<p>Sem medições disponíveis.</p>':`<div class="row"><strong>${display(p.value)}</strong><span>${fmt(p.percent ?? 0)}%</span></div>
+      ${p.percent==null?'':`<div class="track" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p.percent)}"><i style="width:${p.percent}%"></i></div>`}`}
+      <small>${g.observedSince?'Dados desde '+dateLabel(g.observedSince):'Sem histórico no período'}</small>
+      ${g.projection==null?'':`<p>Projeção linear ${display(g.projection)}</p>`}
+      <div class="actions">${g.status==='archived'?'':`<a href="/metas?editar=${g.id}">Editar</a>
+      <form class="inline" method="post" action="/metas"><input type="hidden" name="id" value="${g.id}"><button class="quiet" name="action" value="achieve">Marcar atingida</button></form>`}
+      <form class="inline" method="post" action="/metas"><input type="hidden" name="id" value="${g.id}"><button class="quiet" name="action" value="${g.status==='archived'?'restore':'archive'}">${g.status==='archived'?'Restaurar':'Arquivar'}</button></form></div>
+    </article>`};
+  });
+  const groups=Object.entries(types).map(([type,label])=>{
+    const items=cards.filter(c=>c.type===type);
+    return items.length?`<section class="goal-group section"><h3>${label}</h3><div class="grid">${items.map(c=>c.html).join('')}</div></section>`:'';
   }).join('');
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LDR · Metas e objetivos</title><style>
-  *{box-sizing:border-box}body{margin:0;background:#211c19;color:#f5eee7;font:15px/1.5 system-ui,sans-serif}
-  main{max-width:1050px;margin:auto;padding:24px 20px 48px}header,.top,.result,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  header img{width:34px}header a{margin-left:auto}a{color:#ffab70}h1,h2,h3,p{margin:0}h1{font:600 36px Georgia,serif;margin-top:24px}h2{font:600 24px Georgia,serif;margin-bottom:12px}h3{font-size:20px;margin:10px 0 4px}
-  p,.muted,small{color:#cbbbaf}.section{margin-top:26px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
-  .card,.box{background:#302823;border:1px solid #4b3c33;border-radius:16px;padding:18px}.top,.result{justify-content:space-between}
-  .tag{color:#ffb47d;background:#493225;border-radius:20px;padding:3px 10px;font-size:12px}.result{margin-top:14px}.track{height:8px;border-radius:8px;background:#514238;overflow:hidden;margin:8px 0}.track i{display:block;background:#f38a49;height:100%;border-radius:8px}
-  .actions{margin-top:12px}.actions form{margin:0}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}
-  label{display:grid;gap:4px;color:#e9dace}input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #6b5547;background:#241e1a;color:inherit;width:100%}
-  button{background:#f38a49;color:#211c19;font-weight:650;cursor:pointer;width:auto}.quiet{background:transparent;color:#ffab70;padding:5px 10px}
-  .error{color:#ffd0b4;margin:8px 0}.submit{margin-top:15px}.intro{margin-top:8px;max-width:740px}
-  </style></head><body><main><header><img src="/assets/ldr-logo.svg" alt=""><strong>LDR</strong><a href="/">Voltar ao dashboard</a></header>
-  <h1>Metas e objetivos</h1><p class="intro">Acompanhe objetivos definidos por você com as medições registradas. Médias usam apenas dias com dados. Treinos usam sessões concluídas.</p>
-  <section class="section"><h2>Suas metas</h2><div class="grid">${cards || '<div class="box"><p>Você ainda não criou metas. Comece pelo formulário abaixo.</p></div>'}</div></section>
-  <section class="section box" id="formulario"><h2>${id ? 'Editar meta' : 'Criar meta'}</h2>
-  ${error ? `<p class="error" role="alert">${escape(error)}</p>` : ''}
-  <form method="post" action="/metas"><input type="hidden" name="action" value="save"><input type="hidden" name="id" value="${escape(id)}">
-  <div class="fields">
-  <label>Nome da meta<input name="title" maxlength="80" required value="${escape(values.title)}" placeholder="Ex.: treinar três vezes"></label>
-  <label>Métrica<select name="metric" id="metric">${options(metrics, values.metric)}</select></label>
-  <label>Modalidade<select name="sport" id="sport">${options(sports, values.sport)}</select></label>
-  <label>Direção<select name="direction" id="direction">${options({at_least:'Pelo menos',at_most:'No máximo'},values.direction)}</select></label>
-  <label>Alvo (unidade da métrica)<input name="target" type="number" min="0.1" max="100000" step="any" required value="${escape(values.target)}"></label>
-  <label>Início<input name="start" type="date" required value="${escape(values.start)}"></label>
-  <label>Fim<input name="end" type="date" required value="${escape(values.end)}"></label></div>
-  <p class="intro"><small>Sessões, minutos e quilômetros são somados. Sono, HRV e FC usam a média dos dias disponíveis. Os alvos são pessoais e não substituem orientação médica.</small></p>
-  <div class="submit"><button>Salvar meta</button> ${id ? '<a href="/metas">Cancelar edição</a>' : ''}</div></form></section>
-  <script>
-  const metric=document.getElementById('metric'), sport=document.getElementById('sport'), direction=document.getElementById('direction');
+  const prOptions=Object.entries(distances).flatMap(([sport,ds])=>ds.map(d=>`<option value="${d}" data-sport="${sport}" ${Number(v.prDistance)===d?'selected':''}>${distanceLabel(sport,d)} · ${sports[sport]}</option>`)).join('');
+  const content=`<p class="intro">Acompanhe objetivos com seus dados registrados. Metas semanais e mensais se renovam no calendário.</p>
+    <div class="grid"><div class="glass"><small>Ativas</small><h2>${active}</h2></div><div class="glass"><small>Atingidas</small><h2>${achieved}</h2></div>
+    <div class="glass"><small>Progresso médio</small><h2>${avg}</h2></div></div>
+    <section class="section"><div class="row"><h2>Suas metas</h2><button id="create">${goals.length?'Criar meta':'Criar primeira meta'}</button></div>
+    <div class="fields glass"><label>Tipo<select id="ft"><option value="">Todos</option>${options(types,'')}</select></label>
+    <label>Esporte<select id="fs"><option value="">Todos</option>${options(sports,'')}</select></label>
+    <label>Período<select id="fp"><option value="">Todos</option>${options(periods,'')}</select></label></div>
+    <div id="cards">${groups || '<p class="glass section">Você ainda não criou metas.</p>'}</div>
+    ${count?`<p class="section"><a href="/metas?sugestao=1">Sugerir meta de ${count} sessões com base nos últimos 7 dias</a></p>`:''}</section>
+    <dialog id="editor" ${editing || form || suggest?'data-open':''}><h2>${id?'Editar meta':'Criar meta'}</h2>
+    ${error?`<p class="error" role="alert">${esc(error)}</p>`:''}
+    <form method="post" action="/metas"><input type="hidden" name="action" value="save"><input type="hidden" name="id" value="${esc(id)}">
+    <div class="fields"><label>Nome<input required maxlength="80" name="title" value="${esc(v.title)}"></label>
+    <label>Métrica<select name="metric" id="metric">${options(allMetrics,v.metric)}</select></label>
+    <label>Esporte<select name="sport" id="sport">${options(sports,v.sport)}</select></label>
+    <label>Distância do PR<select name="prDistance" id="prd">${prOptions}</select></label>
+    <label>Direção<select name="direction" id="direction">${options({at_least:'Pelo menos',at_most:'No máximo'},v.direction)}</select></label>
+    <label>Período<select name="period">${options(periods,v.period)}</select></label>
+    <label>Alvo<input required name="target" type="number" min="0.1" max="100000" step="any" value="${esc(v.target)}"></label>
+    <label>Início<input required name="start" type="date" value="${esc(v.start)}"></label>
+    <label>Fim inicial<input required name="end" type="date" value="${esc(v.end)}"></label></div>
+    <p class="intro"><small>Tempo de PR em segundos. Pace em segundos por km, ou por 100 m na natação. Projeções são estimativas lineares.</small></p>
+    <div class="actions"><button>Salvar meta</button><button type="button" class="quiet" id="cancel">Cancelar</button></div></form></dialog>`;
+  const script=`<script>
+  const dialog=document.getElementById('editor'), metric=document.getElementById('metric'), sport=document.getElementById('sport'), direction=document.getElementById('direction'), prd=document.getElementById('prd');
+  document.getElementById('create').onclick=()=>dialog.showModal();
+  document.getElementById('cancel').onclick=()=>{if(dialog.hasAttribute('data-open')) location.href='/metas'; else dialog.close()};
+  if(dialog.hasAttribute('data-open')) dialog.showModal();
   function update(){
-    const average=['sleep','hrv','rest'].includes(metric.value);
-    sport.disabled=average;
-    if(average) sport.value='all';
-    if(metric.value==='distance' && sport.value==='strength') sport.value='all';
-    sport.querySelector('option[value="strength"]').disabled=metric.value==='distance';
-    if(!average) direction.value='at_least';
-    direction.querySelector('option[value="at_most"]').disabled=!average;
+    const health=['sleep','hrv','rest'].includes(metric.value), endurance=['pace','pr_time'].includes(metric.value);
+    if(health) sport.value='all';
+    sport.disabled=health;
+    for(const o of sport.options) o.disabled=endurance && ['all','strength'].includes(o.value);
+    if(endurance && ['all','strength'].includes(sport.value)) sport.value='running';
+    if(endurance) direction.value='at_most'; else if(!health) direction.value='at_least';
+    direction.disabled=!health;
+    prd.disabled=metric.value!=='pr_time';
+    for(const o of prd.options) o.hidden=o.disabled=o.dataset.sport!==sport.value;
+    if(prd.selectedOptions[0]?.disabled) prd.selectedIndex=[...prd.options].findIndex(o=>!o.disabled);
   }
-  metric.addEventListener('change',update); update();
-  </script></main></body></html>`;
+  metric.onchange=update; sport.onchange=update; update();
+  function filter(){for(const card of document.querySelectorAll('.goal')) card.hidden=
+    [['type','ft'],['sport','fs'],['period','fp']].some(([k,id])=>document.getElementById(id).value && card.dataset[k]!==document.getElementById(id).value);
+    for(const group of document.querySelectorAll('.goal-group')) group.hidden=![...group.querySelectorAll('.goal')].some(c=>!c.hidden);}
+  for(const id of ['ft','fs','fp']) document.getElementById(id).onchange=filter;
+  </script><style>.goal[hidden],.goal-group[hidden]{display:none}.goal-group>h3{margin-bottom:10px}</style>`;
+  return shell('Metas e objetivos','/metas',content,script);
 }
