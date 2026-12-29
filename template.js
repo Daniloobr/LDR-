@@ -43,6 +43,13 @@ const branded=template
       .ldr-dashboard-nav a span{font-size:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .ldr-goals-footer{padding:0 12px 80px}
     }
+    @media(max-width:760px),(max-width:900px) and (max-height:500px) and (pointer:coarse){
+      .ldr-dashboard-nav{position:relative;inset:auto;z-index:14;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px;max-width:none;margin:10px 12px 0;height:auto;border-radius:16px;backdrop-filter:none}
+      .ldr-dashboard-nav a{width:auto;min-width:0;height:46px;min-height:44px;flex:none}
+      .ldr-dashboard-nav a svg{width:20px;height:20px}
+      .ldr-dashboard-nav a span{font-size:11px;max-width:100%;overflow:visible;text-overflow:clip;white-space:nowrap}
+      .ldr-goals-footer{padding:0 12px 28px}
+    }
   </style></head>`);
 const views=[
   ['#recuperacao','Recuperação','recovery','Recup.'],['#geral','Visão geral','overview','Visão'],

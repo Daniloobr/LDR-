@@ -38,9 +38,11 @@ export function shell(title,active,content,script='',account=null) {
   dialog{background:var(--surface);color:inherit;border:1px solid #795c48;border-radius:18px;width:min(650px,94vw);max-height:90vh;overflow:auto;padding:22px}
   dialog::backdrop{background:#0009}.error{color:#ffd0b4;margin:10px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #76594366}
   .scroll{overflow-x:auto}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffb47d;outline-offset:3px}
-  @media(max-width:760px){.ldr-rail{inset:auto 8px calc(8px + env(safe-area-inset-bottom)) 8px;width:auto;border-radius:24px;padding:5px;gap:0;max-width:420px;margin:auto}
-  .ldr-rail .brand{display:none}.ldr-rail nav{display:flex;justify-content:space-around;gap:3px}.ldr-rail nav a{flex:1;padding:5px;font-size:11px}
-  .ldr-main{margin:0;padding:20px 14px 95px}.glass,.stat-card{padding:14px}.heading-symbol{width:44px;height:44px;border-radius:14px}.page-heading{gap:10px}}
+  @media(max-width:760px),(max-width:900px) and (max-height:500px) and (pointer:coarse){
+  .ldr-rail{position:relative;inset:auto;width:auto;max-width:none;margin:10px 12px 0;padding:5px;border-radius:16px;gap:0;z-index:auto}
+  .ldr-rail .brand{display:none}.ldr-rail nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .ldr-rail nav a{min-width:0;min-height:44px;align-content:center;padding:5px;font-size:11px}
+  .ldr-main{margin:0;padding:20px 14px 28px}.glass,.stat-card{padding:14px}.heading-symbol{width:44px;height:44px;border-radius:14px}.page-heading{gap:10px}}
   </style></head><body>${acct}<aside class="ldr-rail"><div class="brand"><img src="/assets/ldr-logo.svg" alt="LDR"></div><nav aria-label="Navegação LDR">${links}</nav></aside>
   <main class="ldr-main"><header class="page-heading"><span class="heading-symbol">${icon(symbol,28)}</span><div><div class="eyebrow">LDR · Treino</div><h1>${esc(title)}</h1></div></header>${content}
   ${active!=='/registros'?'<footer class="section"><small><a href="/registros">Medições manuais</a></small></footer>':''}</main>${script}</body></html>`;
