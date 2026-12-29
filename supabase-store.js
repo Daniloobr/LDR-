@@ -1,0 +1,54 @@
+import { openStore } from './store.js';
+
+const writes = new Set(['saveSnapshot','saveDay','saveProfile','saveGoal','archiveGoal','achieveGoal','savePr','discardPr','markScanned','saveScan']);
+export function supabaseConfig(env=process.env) {
+  const url=env.SUPABASE_URL?.trim(), key=env.SUPABASE_SECRET_KEY?.trim();
+  if (!url || !key) throw new Error('Configure SUPABASE_URL e SUPABASE_SECRET_KEY.');
+  const parsed=new URL(url);
+  if (parsed.protocol !== 'https:' && parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost')
+    throw new Error('URL do Supabase inválida.');
+  return {url:parsed.origin,key};
+}
+export function remoteClient(config=supabaseConfig(), request=fetch) {
+  async function call(method, query='', body, prefer) {
+    const response=await request(config.url + '/rest/v1/ldr_state' + query, {
+      method, headers:{apikey:config.key,'Content-Type':'application/json',...(prefer ? {Prefer:prefer} : {})},
+      ...(body ? {body:JSON.stringify(body)} : {}), signal:AbortSignal.timeout(60000)
+    });
+    if (!response.ok) throw new Error('Supabase indisponível (' + response.status + ').');
+    const text=await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+  return {
+    async read() { return (await call('GET','?id=eq.personal&select=id,revision,payload'))?.[0] || null; },
+    async create(payload) { await call('POST','?on_conflict=id',{id:'personal',revision:0,payload},'resolution=ignore-duplicates,return=minimal'); },
+    async update(revision,payload) {
+      const rows=await call('PATCH','?id=eq.personal&revision=eq.'+revision,{revision:revision+1,payload},'return=representation');
+      if (!rows?.length) throw new Error('O banco mudou em outra instância. Reinicie o LDR antes de tentar novamente.');
+    }
+  };
+}
+export async function openSupabaseStore(client=remoteClient()) {
+  const row=await client.read();
+  if (!row) throw new Error('Banco Supabase ainda não migrado. Execute npm run db:migrate.');
+  let mirror=openStore(':memory:'), revision=Number(row.revision), queue=Promise.resolve();
+  mirror.importState(row.payload);
+  const readMethods=['latest','listDays','profile','history','goals','prs','scanned','exportState'];
+  const api=Object.fromEntries(readMethods.map(name=>[name,(...args)=>mirror[name](...args)]));
+  for (const name of writes) api[name]=(...args)=>{
+    const operation=queue.then(async()=>{
+      const next=openStore(':memory:');
+      try {
+        next.importState(mirror.exportState());
+        const result=next[name](...args);
+        await client.update(revision,next.exportState());
+        mirror.close(); mirror=next; revision++;
+        return result;
+      } catch(error) { next.close(); throw error; }
+    });
+    queue=operation.catch(()=>{});
+    return operation;
+  };
+  api.close=()=>mirror.close();
+  return api;
+}

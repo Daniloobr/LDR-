@@ -1,4 +1,4 @@
-import { datesBetween, localDate, shiftDate, transform, classifySport } from './transform.js';
+import { datesBetween, localDate, shiftDate, transform, classifySport, localActivityId } from './transform.js';
 
 const base = 'https://personal.connectapi.garmin.com';
 const apiKey = () => process.env.GARMIN_API_KEY?.trim() || process.env.GARMIN_PERSONAL_API_KEY?.trim() || '';
@@ -52,6 +52,36 @@ async function read(path, params = {}) {
   }
 }
 export { read as readGarmin };
+export async function activityRefs(period = 30) {
+  const zone = process.env.GARMIN_ZONE || 'UTC';
+  const today = localDate(new Date(), zone), start = shiftDate(today, 1-period);
+  const refs = [];
+  for (let offset=0; ; offset+=100) {
+    const page = await read('/activitylist-service/activities/search/activities', {
+      start:offset, limit:100, startDate:start, endDate:today
+    });
+    if (page === null) break;
+    if (!Array.isArray(page)) throw new Error('Lista de atividades indisponível.');
+    for (const a of page) {
+      const sport=classifySport(a.activityType?.typeKey), date=a.startTimeLocal?.slice(0,10);
+      if (!a.isParent && a.activityId != null && ['running','cycling','swimming'].includes(sport) && date >= start && date <= today)
+        refs.push({id:localActivityId(a.activityId),remoteId:String(a.activityId),sport,date});
+    }
+    if (page.length < 100 || offset >= 100000) break;
+  }
+  return [...new Map(refs.map(r=>[r.id,r])).values()];
+}
+export async function activityFit(remoteId) {
+  const response=await fetch(base + '/download-service/files/activity/' + encodeURIComponent(remoteId), {
+    headers:{Authorization:'Bearer ' + await getToken(),Accept:'application/octet-stream'},
+    signal:AbortSignal.timeout(30000)
+  });
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw new Error('Arquivo da atividade indisponível.');
+  const bytes=await response.arrayBuffer();
+  if (bytes.byteLength > 50*1024*1024) throw new Error('Arquivo muito grande.');
+  return bytes;
+}
 export async function connectionStatus() {
   const settings = await read('/userprofile-service/userprofile/settings');
   if (!settings) throw new Error('Configurações Garmin indisponíveis.');

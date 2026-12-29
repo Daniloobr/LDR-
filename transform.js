@@ -1,13 +1,18 @@
+import { createHash } from 'node:crypto';
 const sports = {
   running: 'running', trail_running: 'running', treadmill_running: 'running',
   track_running: 'running', indoor_running: 'running', virtual_run: 'running',
+  street_running: 'running', ultra_run: 'running', ultra_running: 'running',
   cycling: 'cycling', road_biking: 'cycling', mountain_biking: 'cycling',
   indoor_cycling: 'cycling', virtual_ride: 'cycling', gravel_cycling: 'cycling',
+  cyclocross: 'cycling', track_cycling: 'cycling', road_cycling: 'cycling', biking: 'cycling',
   lap_swimming: 'swimming', open_water_swimming: 'swimming', swimming: 'swimming',
   strength_training: 'strength', strength: 'strength'
 };
 const labels = { running: 'Corrida', cycling: 'Ciclismo', swimming: 'Natação', strength: 'Musculação' };
-export const classifySport = typeKey => sports[typeKey];
+export const classifySport = typeKey => Object.hasOwn(sports, typeKey) ? sports[typeKey] : undefined;
+// Identificador local determinístico, independente da ordem de sincronização.
+export const localActivityId = id => parseInt(createHash('sha256').update('ldr-activity:' + String(id)).digest('hex').slice(0, 12), 16) || 1;
 const number = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 const put = (obj, key, value, factor = 1) => {
   if (number(value)) obj[key] = value * factor;
@@ -60,7 +65,7 @@ export function transform({ sleep = [], hrv = [], summaries = [], battery = [], 
     put(r, 'calories', metrics.calories);
     if (sport === 'swimming' && number(metrics.averageSpeed) && metrics.averageSpeed > 0)
       r.averagePaceSecondsPer100 = 100 / metrics.averageSpeed;
-    sessions.push({ id: sessions.length + 1, date, sport, title: labels[sport], done: true, r });
+    sessions.push({ id: localActivityId(a.activityId), date, sport, title: labels[sport], done: true, r });
   }
   const samples = [];
   for (const report of battery) {
