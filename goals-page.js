@@ -15,6 +15,8 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
   const defaults={title:'',metric:'sessions',sport:'all',direction:'at_least',target:'',period:'weekly',start:monday,end:shiftDate(monday,6)};
   if (suggest && count) Object.assign(defaults,{title:'Sessões por semana',target:count});
   const v=form?Object.fromEntries(form):editing || defaults;
+  const timed=['pace','pr_time'].includes(v.metric);
+  const timeValue=v.targetTime ?? (timed && Number.isFinite(Number(v.target)) && Number(v.target)>0 ? secondsText(Number(v.target)) : '');
   const id=editing?.id || form?.get('id') || '';
   const active=goals.filter(g=>g.status==='active').length, achieved=goals.filter(g=>g.status==='achieved').length;
   const percentages=goals.filter(g=>g.status!=='archived').map(g=>g.progress.percent).filter(Number.isFinite);
@@ -61,10 +63,11 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     <label>Distância do PR<select name="prDistance" id="prd">${prOptions}</select></label>
     <label>Direção<select name="direction" id="direction">${options({at_least:'Pelo menos',at_most:'No máximo'},v.direction)}</select></label>
     <label>Período<select name="period">${options(periods,v.period)}</select></label>
-    <label>Alvo<input required name="target" type="number" min="0.1" max="100000" step="any" value="${esc(v.target)}"></label>
+    <label id="number-target" ${timed?'hidden':''}>Alvo numérico<input required name="target" type="number" min="0.1" max="100000" step="any" value="${esc(v.target)}" ${timed?'disabled':''}></label>
+    <label id="time-target" ${timed?'':'hidden'}>Tempo alvo<input name="targetTime" type="text" inputmode="text" placeholder="25:00" pattern="[0-9]{1,3}:[0-9]{2}(:[0-9]{2})?" value="${esc(timeValue)}" ${timed?'required':'disabled'}></label>
     <label>Início<input required name="start" type="date" value="${esc(v.start)}"></label>
     <label>Fim inicial<input required name="end" type="date" value="${esc(v.end)}"></label></div>
-    <p class="intro"><small>Tempo de PR em segundos. Pace em segundos por km, ou por 100 m na natação. Projeções são estimativas lineares.</small></p>
+    <p class="intro"><small id="target-help">Escolha a métrica para ver a unidade do alvo.</small></p>
     <div class="actions"><button>Salvar meta</button><button type="button" class="quiet" id="cancel">Cancelar</button></div></form></dialog>`;
   const script=`<script>
   const dialog=document.getElementById('editor'), metric=document.getElementById('metric'), sport=document.getElementById('sport'), direction=document.getElementById('direction'), prd=document.getElementById('prd');
@@ -73,6 +76,17 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
   if(dialog.hasAttribute('data-open')) dialog.showModal();
   function update(){
     const health=['sleep','hrv','rest'].includes(metric.value), endurance=['pace','pr_time'].includes(metric.value);
+    const timed=['pace','pr_time'].includes(metric.value);
+    const numberBox=document.getElementById('number-target'), timeBox=document.getElementById('time-target');
+    numberBox.hidden=timed; timeBox.hidden=!timed;
+    numberBox.querySelector('input').disabled=timed;
+    timeBox.querySelector('input').disabled=!timed;
+    timeBox.querySelector('input').required=timed;
+    const units={sleep:'minutos',hrv:'milissegundos',rest:'bpm',sessions:'sessões',minutes:'minutos',distance:'quilômetros'};
+    document.getElementById('target-help').textContent=metric.value==='pr_time' ?
+      'Digite o tempo total, por exemplo 25:00 para 25 minutos ou 1:05:00 para 1 hora e 5 minutos.' :
+      metric.value==='pace' ? 'Digite o ritmo como 5:00 por km, ou 1:45 por 100 m na natação.' :
+      'Informe o alvo em '+(units[metric.value] || 'unidades da métrica')+'.';
     if(health) sport.value='all';
     sport.disabled=health;
     for(const o of sport.options) o.disabled=endurance && ['all','strength'].includes(o.value);
@@ -88,6 +102,6 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     [['type','ft'],['sport','fs'],['period','fp']].some(([k,id])=>document.getElementById(id).value && card.dataset[k]!==document.getElementById(id).value);
     for(const group of document.querySelectorAll('.goal-group')) group.hidden=![...group.querySelectorAll('.goal')].some(c=>!c.hidden);}
   for(const id of ['ft','fs','fp']) document.getElementById(id).onchange=filter;
-  </script><style>.goal[hidden],.goal-group[hidden]{display:none}.goal-group>h3{margin-bottom:10px}</style>`;
+  </script><style>.goal[hidden],.goal-group[hidden],#number-target[hidden],#time-target[hidden]{display:none}.goal-group>h3{margin-bottom:10px}</style>`;
   return shell('Metas e objetivos','/metas',content,script);
 }

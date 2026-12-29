@@ -53,6 +53,21 @@ node --env-file=.env scripts/migrate-supabase.js
 
 Depois de uma migração conferida, altere `LDR_STORE` para `supabase` no arquivo local e reinicie o servidor. O SQLite original permanece no computador. Para criar uma cópia manual do SQLite, execute `npm run db:backup`.
 
+O estado migrado inclui perfil, medições manuais, retratos e históricos Garmin, sessões, Body Battery, metas, recordes e registros de recálculo. A chave Garmin continua sendo uma variável do servidor. Ela não integra o estado do banco.
+
+## Preparar a versão online
+
+O projeto inclui um `Dockerfile` para execução em uma hospedagem compatível com contêineres. A imagem usa Node 22 e espera a conexão Supabase no ambiente do servidor. O endpoint `/health` informa se o processo iniciou.
+
+1. Crie um projeto dedicado no Supabase e aplique `supabase/schema.sql` pelo editor SQL. A configuração de acesso ao banco e à aplicação deve ser concluída e verificada por um responsável antes de enviar dados pessoais.
+2. No computador que contém o SQLite, configure o endereço e a chave do projeto no `.env` local. Faça a migração descrita acima e confira as contagens retornadas.
+3. Escolha a hospedagem e conecte o repositório ao serviço. No ambiente do servidor, o LDR usa `LDR_STORE=supabase`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GARMIN_API_KEY`, `GARMIN_ZONE` e `HOST=0.0.0.0`. A porta deve ser a fornecida pela hospedagem.
+4. Somente publique o serviço após a configuração de acesso externo ter sido concluída e verificada. Confira o dashboard, metas e recordes em celular e tablet pelo endereço fornecido pela hospedagem.
+
+O arquivo `Dockerfile` prepara a execução. Nenhum serviço de hospedagem é criado automaticamente pelo repositório. A aplicação ainda não inclui login de visitantes.
+
+Referências de hospedagem disponíveis em [Render](https://render.com/docs/deploy-node-express-app) e [documentação de contêineres do Render](https://render.com/docs/docker).
+
 ## Testes
 
 ```powershell
@@ -70,7 +85,7 @@ As capturas em `docs/screenshots/` usam apenas essa prévia sintética. Nenhuma 
 - Supabase real não foi validado sem uma instância configurada.
 - A configuração de acesso por linha solicitada para o Supabase permanece pendente.
 - A comparação dos recordes com atividades reais da Garmin precisa da confirmação do proprietário.
-- A aplicação permanece local. Hospedagem e login de visitantes ficam para uma etapa futura.
+- A hospedagem pública ainda não foi criada e o login de visitantes permanece pendente.
 - A leitura FIT depende de arquivos binários compatíveis. Respostas em outros formatos ficam indisponíveis para o recálculo.
 - A persistência remota usa um documento versionado, indicado para uso pessoal em uma única instância.
 

@@ -111,6 +111,7 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(value));
   };
   try {
+    if (req.method === 'GET' && path === '/health') return json(200, { status: 'ok' });
     if (path.startsWith('/api/goals')) {
       if (req.method==='GET' && (path==='/api/goals' || path==='/api/goals/progress')) {
         if (hasGarminKey()) { try { await data(); } catch {} }
@@ -235,7 +236,8 @@ const server = createServer(async (req, res) => {
     if (path === '/') {
       const syncing=startSync();
       const combined=addManualDays(store().latest() || previewData(),store().listDays());
-      return await htmlResponse(req,res,render(combined.data,{manual:combined.used>0,syncing}));
+      return await htmlResponse(req,res,render(combined.data,{manual:combined.used>0,syncing,
+        goals:goalResults(store(),todayLocal())}));
     }
     return json(404, { error: 'Página não encontrada.' });
   } catch (error) {

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { dashboardGoalsPanel } from './dashboard-goals.js';
 const template = gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz', import.meta.url))).toString('utf8');
 const marker = '<script id="data" type="text/plain">{}</script>';
 if (!template.includes(marker)) throw new Error('Marcador de dados ausente no template.');
@@ -34,7 +35,7 @@ export function render(data, options = {}) {
     .ldr-links{position:relative;display:flex;gap:6px;flex-wrap:wrap;padding:8px 16px;background:#211c19;z-index:2}
     .ldr-links a{background:#302823;color:#ffb47d;border:1px solid #765642;border-radius:20px;padding:8px 13px;font:600 13px Arial;text-decoration:none}
     @media(max-width:600px){.ldr-links{padding:8px;justify-content:center}.ldr-links a{font-size:12px;padding:7px 9px}}
-    </style><nav class="ldr-links" aria-label="LDR"><a href="/metas">Metas e objetivos</a><a href="/recordes">Recordes</a><a href="/registros">Dados salvos</a>${options.syncing?'<span id="sync-note" style="color:#ffb47d;font:13px Arial;align-self:center">Sincronizando…</span>':''}</nav>`;
+    </style><nav class="ldr-links" aria-label="LDR"><a href="/metas">Metas e objetivos</a><a href="/recordes">Recordes</a>${options.syncing?'<span id="sync-note" style="color:#ffb47d;font:13px Arial;align-self:center">Sincronizando…</span>':''}</nav>`;
   const poll=options.syncing?`<script>
     (function poll(){setTimeout(async()=>{try{
       const r=await fetch('/api/sync-status');const s=await r.json();
@@ -44,7 +45,8 @@ export function render(data, options = {}) {
     }catch{document.getElementById('sync-note').textContent='Sincronização indisponível'}} ,3000)})();
   </script>`:'';
   const badge=options.manual?'<div style="position:fixed;bottom:12px;right:12px;z-index:1000;background:#302823;color:#ffb47d;padding:7px 12px;border-radius:12px;font:12px Arial">Inclui medições manuais</div>':'';
+  const goals=options.goals ? dashboardGoalsPanel(options.goals) : '';
   return branded.replace(marker, '<script id="data" type="text/plain">' + json + '</script>')
-    .replace(/<body\b[^>]*>/i, match=>match+navigation)
-    .replace('</body>', badge+poll+'</body>');
+    .replace(/<body\b[^>]*>/i, match=>match+navigation+goals)
+    .replace('</body>', ()=>badge+poll+'</body>');
 }

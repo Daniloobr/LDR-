@@ -12,6 +12,17 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { dashboardGoalsPanel } from '../dashboard-goals.js';
+
+test('resumo de metas mostra alvo de tempo e estado sem medições',()=>{
+  const empty=dashboardGoalsPanel([]);
+  assert.match(empty,/Criar primeira meta/);
+  const html=dashboardGoalsPanel([{title:'Corrida 5 km',metric:'pr_time',sport:'running',
+    prDistance:5000,target:1500,status:'active',endDate:'2026-12-31',
+    progress:{value:null,percent:null}}]);
+  assert.match(html,/25:00/);
+  assert.match(html,/Sem dados para calcular/);
+});
 
 test('trecho contínuo, pausas e tiros de piscina',()=>{
   assert.equal(fastestDistance([{t:0,d:0},{t:10,d:100},{t:20,d:250}],150),10);
@@ -44,6 +55,16 @@ test('PR manual melhor preservado e baseline da meta',()=>{
   const result=evaluateGoal(goal,{days:[],sessions:[]},[faster],'2025-03-01');
   assert.equal(result.currentPr,1560);
   assert.equal(result.progress.percent,50);
+});
+
+test('tempo de meta e pace aceitam minutos e segundos',()=>{
+  const form=new URLSearchParams({title:'Corrida 5 km',metric:'pr_time',sport:'running',prDistance:'5000',
+    targetTime:'25:00',start:'2025-01-01',end:'2025-12-31'});
+  assert.equal(parseAdvancedGoal(form).target,1500);
+  form.set('metric','pace'); form.set('targetTime','5:00');
+  assert.equal(parseAdvancedGoal(form).target,300);
+  form.set('targetTime','5:99');
+  assert.throws(()=>parseAdvancedGoal(form));
 });
 
 test('distância semanal filtra esporte e janela',()=>{
@@ -120,6 +141,7 @@ test('API cria, edita, arquiva e recupera metas após reinício; erro preserva m
   async function stop() { if(child && child.exitCode===null) {const exit=once(child,'exit'); child.kill(); await exit;} }
   try {
     let base=await start();
+    assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok'});
     const post=(url,obj)=>fetch(base+url,{method:'POST',body:new URLSearchParams(obj),redirect:'manual'});
     const created=await fetch(base+'/api/goals',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({title:'Corrida',metric:'distance',sport:'running',target:20,direction:'at_least',

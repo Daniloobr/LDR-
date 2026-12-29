@@ -1,5 +1,5 @@
 import { metrics, sports, validDate, parseGoal, progressFor } from './goals.js';
-import { distances, bestMarks } from './prs.js';
+import { distances, bestMarks, parseTime } from './prs.js';
 import { shiftDate } from './transform.js';
 
 export const periods={weekly:'Semanal',monthly:'Mensal',quarterly:'Trimestral',yearly:'Anual',custom:'Personalizado'};
@@ -10,6 +10,10 @@ export function parseAdvancedGoal(form, marks=[], previous) {
   if (!form.has('start') && form.has('startDate')) form.set('start',form.get('startDate'));
   if (!form.has('end') && form.has('endDate')) form.set('end',form.get('endDate'));
   const metric=form.get('metric');
+  // O formulário aceita minutos e segundos. A API também aceita segundos numéricos.
+  if (['pace','pr_time'].includes(metric) && form.get('targetTime')?.trim()) {
+    form.set('target',String(parseTime(form.get('targetTime').trim())));
+  }
   const type=({sleep:'HEALTH',hrv:'HEALTH',rest:'HEALTH',sessions:'FREQUENCY',minutes:'DURATION',
     distance:'DISTANCE',pace:'DURATION',pr_time:'PR'})[metric];
   if (!type) throw new Error('Métrica inválida.');
