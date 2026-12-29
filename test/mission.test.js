@@ -13,6 +13,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dashboardGoalsPanel } from '../dashboard-goals.js';
+import { render } from '../template.js';
+
+test('navegação do painel usa links próprios e mantém metas fora do fluxo inicial',()=>{
+  const html=render({}, {goals:[]});
+  assert.match(html,/<nav class="ldr-dashboard-nav"/);
+  assert.match(html,/href="\/metas"[^>]*aria-label="Metas e objetivos"/);
+  assert.match(html,/href="\/recordes"[^>]*aria-label="Recordes"/);
+  assert.doesNotMatch(html,/<nav class="ldr-links"/);
+  assert.ok(html.indexOf('class="ldr-goals-footer"')>html.indexOf('id="root"'));
+  assert.match(render({}, {syncing:true}),/http-equiv="refresh"/);
+});
 
 test('resumo de metas mostra alvo de tempo e estado sem medições',()=>{
   const empty=dashboardGoalsPanel([]);

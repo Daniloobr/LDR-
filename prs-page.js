@@ -1,4 +1,5 @@
-import { shell, esc, fmt, dateLabel } from './ui.js';
+import { shell, esc, fmt, dateLabel, statCard } from './ui.js';
+import { icon } from './icons.js';
 import { distances, distanceLabel, secondsText, bestMarks } from './prs.js';
 import { sports } from './goals.js';
 const options=(selected)=>Object.entries(distances).flatMap(([sport,ds])=>[...ds,0].map(d=>
@@ -48,10 +49,10 @@ export function prsPage(store,today,{error='',form,notice='',sport='running',dis
     <label>Período<select name="months">${[['3','3 meses'],['6','6 meses'],['12','12 meses'],['all','Tudo']].map(([v,l])=>`<option value="${v}" ${months===v?'selected':''}>${l}</option>`).join('')}</select></label>
     <button>Aplicar filtros</button></form>
   <section class="section"><div class="grid">
-  <div class="glass"><small>Mais recente</small><h3>${newest?dateLabel(newest.date):'—'}</h3></div>
-  <div class="glass"><small>Mais antigo</small><h3>${oldest?dateLabel(oldest.date):'—'}</h3></div>
-  <div class="glass"><small>Maior evolução</small><h3>${improvement?improvement.d?distanceLabel(sport,improvement.d)+' · '+secondsText(improvement.delta):fmt(improvement.delta)+' m':'—'}</h3></div></div></section>
-  <section class="section"><h2>Melhores marcas</h2><div class="grid">${fastest.map(p=>`<article class="glass"><small>${label(p)}</small><h3>${value(p)}</h3><p>${dateLabel(p.date)} · ${p.source==='manual'?'Manual':'FIT'}</p></article>`).join('') || '<p class="glass">Sem marcas cadastradas.</p>'}</div></section>
+  ${statCard('Mais recente',newest?dateLabel(newest.date):'—','active')}
+  ${statCard('Mais antigo',oldest?dateLabel(oldest.date):'—','dashboard')}
+  ${statCard('Maior evolução',improvement?improvement.d?distanceLabel(sport,improvement.d)+' · '+secondsText(improvement.delta):fmt(improvement.delta)+' m':'—','progress')}</div></section>
+  <section class="section"><h2>Melhores marcas</h2><div class="grid">${fastest.map(p=>`<article class="glass"><div class="row"><small>${label(p)}</small><span class="stat-symbol">${icon('records')}</span></div><h3>${value(p)}</h3><p>${dateLabel(p.date)} · ${p.source==='manual'?'Manual':'FIT'}</p></article>`).join('') || '<p class="glass">Sem marcas cadastradas.</p>'}</div></section>
   <section class="section glass"><h2>Evolução · ${distance?distanceLabel(sport,distance):'Maior distância'}</h2>${chart(rows,sport,distance)}</section>
   <section class="section"><h2>Histórico</h2><div class="glass scroll"><table><thead><tr><th>Data</th><th>Distância</th><th>Marca</th><th>Pace</th><th>Origem</th><th></th></tr></thead><tbody>
   ${rows.map(p=>`<tr><td>${dateLabel(p.date)}</td><td>${label(p)}</td><td>${value(p)}</td><td>${pace(p)}</td><td>${p.source==='manual'?'Manual':'FIT'}</td>

@@ -1,52 +1,60 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { dashboardGoalsPanel } from './dashboard-goals.js';
-const template = gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz', import.meta.url))).toString('utf8');
-const marker = '<script id="data" type="text/plain">{}</script>';
-if (!template.includes(marker)) throw new Error('Marcador de dados ausente no template.');
-const logo = 'data:image/svg+xml;base64,' + readFileSync(new URL('./assets/ldr-logo.svg', import.meta.url)).toString('base64');
-// Identidade visual aplicada ao painel existente.
-const branded = template
-  .replace('<title>Gavu · Meu painel de treino</title>', '<title>LDR · Dashboard</title>')
-  .replace('</head>', `<style>
-    .brand-row img, .panel-brand img { display: none !important; }
-    .brand-row::before, .panel-brand::before {
-      content: "LDR"; font: 700 28px Arial, sans-serif; letter-spacing: -1px;
-      color: inherit; display: inline-block; padding-left: 34px; min-height: 28px;
-      background: url("${logo}") no-repeat left center / 28px 28px;
-    }
-    #page-content > .live-notice:first-child { display: none !important; }
-    #conheca-a-gavu, a[href*="conheca-a-gavu"] { display: none !important; }
-    .canvas-zones-note { font-size: 0 !important; visibility: hidden; }
-    .canvas-zones-note::after {
-      content: "Zonas estimadas com médias de frequência cardíaca por intervalo do Garmin. Cobertura parcial.";
-      font-size: 14px; visibility: visible;
-    }
-    .chart-empty-note > span { font-size: 0 !important; visibility: hidden; }
-    .chart-empty-note > span::after {
-      content: "Os dados aparecem após a sincronização com a Garmin.";
-      font-size: 14px; visibility: visible;
+import { icon } from './icons.js';
+const template=gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz',import.meta.url))).toString('utf8');
+const marker='<script id="data" type="text/plain">{}</script>';
+if(!template.includes(marker)) throw new Error('Marcador de dados ausente no template.');
+const logo='data:image/svg+xml;base64,'+readFileSync(new URL('./assets/ldr-logo.svg',import.meta.url)).toString('base64');
+const branded=template.replace('<title>Gavu · Meu painel de treino</title>','<title>LDR · Dashboard</title>')
+  .replace('</head>',`<style>
+    .brand-row img,.panel-brand img{display:none!important}
+    .brand-row::before,.panel-brand::before{content: "LDR";font:700 28px Arial,sans-serif;letter-spacing:-1px;color:inherit;display:inline-block;padding-left:34px;min-height:28px;background:url("${logo}") no-repeat left center / 28px 28px}
+    #page-content>.live-notice:first-child,#conheca-a-gavu,a[href*="conheca-a-gavu"]{display:none!important}
+    .canvas-zones-note{font-size:0!important;visibility:hidden}
+    .canvas-zones-note::after{content:"Zonas estimadas com médias de frequência cardíaca por intervalo do Garmin. Cobertura parcial.";font-size:14px;visibility:visible}
+    .chart-empty-note>span{font-size:0!important;visibility:hidden}
+    .chart-empty-note>span::after{content:"Os dados aparecem após a sincronização com a Garmin.";font-size:14px;visibility:visible}
+    .dashboard-nav{display:none!important}
+    .ldr-dashboard-nav{position:fixed;inset:78px auto 16px 14px;z-index:14;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:2px;border:1px solid #ffffff47;background:#211b17e8;backdrop-filter:blur(20px);border-radius:32px;padding:8px;box-shadow:0 6px 18px #30241430}
+    .ldr-dashboard-nav a{position:relative;display:grid;place-items:center;align-content:center;gap:2px;flex:0 1 58px;width:52px;min-height:28px;border-radius:15px;color:#ead8c6}
+    .ldr-dashboard-nav a:hover,.ldr-dashboard-nav a:focus-visible{background:#71503a;color:#fff}
+    .ldr-dashboard-nav a[data-page-link]{color:#ffac70}
+    .ldr-dashboard-nav a[data-page-link="goals"]{border-top:1px solid #bca08466;border-radius:0 0 50% 50%}
+    .ldr-dashboard-nav a span{font:600 9px/1.1 system-ui;text-align:center}
+    body:not(:has(.workspace :target)) .ldr-dashboard-nav a:first-child,
+    body:has(#recuperacao:target) .ldr-dashboard-nav a[href="#recuperacao"],
+    body:has(#geral:target) .ldr-dashboard-nav a[href="#geral"],
+    body:has(#conexoes:target) .ldr-dashboard-nav a[href="#conexoes"],
+    body:has(#modalidades:target) .ldr-dashboard-nav a[href="#modalidades"],
+    body:has(#treinos:target) .ldr-dashboard-nav a[href="#treinos"],
+    body:has(#integracoes:target) .ldr-dashboard-nav a[href="#integracoes"]{background:#68402c;color:#ffc391}
+    .ldr-goals-footer{max-width:1920px;margin:0 auto;padding:0 18px 28px 90px}
+    .ldr-sync-note{display:block;padding:8px 18px;color:#ffb47d;font:13px system-ui}
+    @media(max-width:820px),(max-height:550px){
+      .ldr-dashboard-nav{inset:auto 8px calc(8px + env(safe-area-inset-bottom)) 8px;flex-direction:row;justify-content:space-around;gap:0;padding:5px;max-width:460px;margin:auto;height:54px}
+      .ldr-dashboard-nav a{width:min(44px,12vw);height:42px;flex:0 1 44px}
+      .ldr-dashboard-nav a svg{width:20px;height:20px}
+      .ldr-dashboard-nav a span{font-size:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .ldr-goals-footer{padding:0 12px 80px}
     }
   </style></head>`);
-export function render(data, options = {}) {
-  // O conteúdo do elemento é texto JSON. Escape de "<" preserva o HTML do template.
-  const json = JSON.stringify(data).replaceAll('<', '\\u003c');
-  const navigation = `<style>
-    .ldr-links{position:relative;display:flex;gap:6px;flex-wrap:wrap;padding:8px 16px;background:#211c19;z-index:2}
-    .ldr-links a{background:#302823;color:#ffb47d;border:1px solid #765642;border-radius:20px;padding:8px 13px;font:600 13px Arial;text-decoration:none}
-    @media(max-width:600px){.ldr-links{padding:8px;justify-content:center}.ldr-links a{font-size:12px;padding:7px 9px}}
-    </style><nav class="ldr-links" aria-label="LDR"><a href="/metas">Metas e objetivos</a><a href="/recordes">Recordes</a>${options.syncing?'<span id="sync-note" style="color:#ffb47d;font:13px Arial;align-self:center">Sincronizando…</span>':''}</nav>`;
-  const poll=options.syncing?`<script>
-    (function poll(){setTimeout(async()=>{try{
-      const r=await fetch('/api/sync-status');const s=await r.json();
-      if(s.status==='ready'){location.reload();return}
-      if(s.status==='error'){document.getElementById('sync-note').textContent='Sincronização indisponível';return}
-      poll();
-    }catch{document.getElementById('sync-note').textContent='Sincronização indisponível'}} ,3000)})();
-  </script>`:'';
-  const badge=options.manual?'<div style="position:fixed;bottom:12px;right:12px;z-index:1000;background:#302823;color:#ffb47d;padding:7px 12px;border-radius:12px;font:12px Arial">Inclui medições manuais</div>':'';
-  const goals=options.goals ? dashboardGoalsPanel(options.goals) : '';
-  return branded.replace(marker, '<script id="data" type="text/plain">' + json + '</script>')
-    .replace(/<body\b[^>]*>/i, match=>match+navigation+goals)
-    .replace('</body>', ()=>badge+poll+'</body>');
+const views=[
+  ['#recuperacao','Recuperação','recovery','Recup.'],['#geral','Visão geral','overview','Visão'],
+  ['#conexoes','Conexões de treino','brain','Conexões'],['#modalidades','Desempenho por modalidade','sports','Esportes'],
+  ['#treinos','Treinos','workouts','Treinos'],['#integracoes','Integrações','integrations','Fontes'],
+  ['/metas','Metas e objetivos','goals','Metas'],['/recordes','Recordes','records','Recordes']
+];
+const navigation='<nav class="ldr-dashboard-nav" aria-label="Navegação LDR">'+views.map(([href,label,symbol,short])=>
+  `<a href="${href}" ${href.startsWith('/')?'data-page-link="'+symbol+'"':''} aria-label="${label}" title="${label}">${icon(symbol,23)}<span>${short}</span></a>`).join('')+'</nav>';
+export function render(data,options={}){
+  const json=JSON.stringify(data).replaceAll('<','\\u003c');
+  const goals=options.goals?'<div class="ldr-goals-footer">'+dashboardGoalsPanel(options.goals)+'</div>':'';
+  const note=options.syncing?'<div class="ldr-sync-note" id="sync-note">Sincronizando…</div>':
+    options.syncError?'<p class="ldr-sync-note">Sincronização indisponível. <a href="/?sync=retry">Tentar novamente</a></p>':'';
+  const manual=options.manual?'<p class="ldr-sync-note">Inclui medições manuais</p>':'';
+  const page=options.syncing?branded.replace('</head>','<meta http-equiv="refresh" content="4;url=/"></head>'):branded;
+  return page.replace(marker,()=>'<script id="data" type="text/plain">'+json+'</script>')
+    .replace(/<body\b[^>]*>/i,match=>match+navigation)
+    .replace('</body>',()=>goals+note+manual+'</body>');
 }

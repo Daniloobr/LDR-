@@ -60,6 +60,7 @@ async function data() {
 function startSync() {
   if (!hasGarminKey()) return false;
   if (cache && Date.now()-cache.time<1800000) return false;
+  if (syncState==='error') return false;
   if (!pending) { syncState='syncing'; data().catch(()=>{}); }
   return true;
 }
@@ -234,9 +235,10 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/api/dados') return json(200, (await dashboardData()).data);
     if (path === '/') {
+      if (new URL(req.url,'http://localhost').searchParams.get('sync')==='retry' && syncState==='error') syncState='idle';
       const syncing=startSync();
       const combined=addManualDays(store().latest() || previewData(),store().listDays());
-      return await htmlResponse(req,res,render(combined.data,{manual:combined.used>0,syncing,
+      return await htmlResponse(req,res,render(combined.data,{manual:combined.used>0,syncing,syncError:syncState==='error',
         goals:goalResults(store(),todayLocal())}));
     }
     return json(404, { error: 'Página não encontrada.' });

@@ -1,4 +1,5 @@
-import { shell, esc, fmt, dateLabel } from './ui.js';
+import { shell, esc, fmt, dateLabel, statCard } from './ui.js';
+import { icon } from './icons.js';
 import { allMetrics, periods, types, goalResults } from './goals-v2.js';
 import { sports } from './goals.js';
 import { distances, distanceLabel, secondsText } from './prs.js';
@@ -27,7 +28,7 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     const display=n=>g.metric==='pr_time'?secondsText(n):fmt(n)+' '+unit;
     return {type:g.type,html:`<article class="glass goal" data-type="${g.type}" data-sport="${g.sport}" data-period="${g.period}">
       <div class="row"><span class="tag">${statusNames[g.status]}</span><small>${periods[g.period]}</small></div>
-      <h3>${esc(g.title)}</h3><p>${esc(types[g.type])} · ${esc(sports[g.sport] || g.sport)}</p>
+      <div class="goal-title"><span class="stat-symbol">${icon(g.type==='PR'?'records':'goals',22)}</span><h3>${esc(g.title)}</h3></div><p>${esc(types[g.type])} · ${esc(sports[g.sport] || g.sport)}</p>
       <p>Alvo ${display(g.target)}${g.metric==='pr_time'?' · '+distanceLabel(g.sport,g.prDistance):''}</p>
       <small>${dateLabel(g.startDate)} a ${dateLabel(g.endDate)}</small>
       ${g.metric==='pr_time'? `<p>Baseline ${g.baseline==null?'sem marca':secondsText(g.baseline)} · PR atual ${g.currentPr==null?'sem marca':secondsText(g.currentPr)}</p>`:''}
@@ -46,8 +47,7 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
   }).join('');
   const prOptions=Object.entries(distances).flatMap(([sport,ds])=>ds.map(d=>`<option value="${d}" data-sport="${sport}" ${Number(v.prDistance)===d?'selected':''}>${distanceLabel(sport,d)} · ${sports[sport]}</option>`)).join('');
   const content=`<p class="intro">Acompanhe objetivos com seus dados registrados. Metas semanais e mensais se renovam no calendário.</p>
-    <div class="grid"><div class="glass"><small>Ativas</small><h2>${active}</h2></div><div class="glass"><small>Atingidas</small><h2>${achieved}</h2></div>
-    <div class="glass"><small>Progresso médio</small><h2>${avg}</h2></div></div>
+    <div class="grid">${statCard('Ativas',active,'active')}${statCard('Atingidas',achieved,'achieved')}${statCard('Progresso médio',avg,'progress')}</div>
     <section class="section"><div class="row"><h2>Suas metas</h2><button id="create">${goals.length?'Criar meta':'Criar primeira meta'}</button></div>
     <div class="fields glass"><label>Tipo<select id="ft"><option value="">Todos</option>${options(types,'')}</select></label>
     <label>Esporte<select id="fs"><option value="">Todos</option>${options(sports,'')}</select></label>
@@ -102,6 +102,6 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     [['type','ft'],['sport','fs'],['period','fp']].some(([k,id])=>document.getElementById(id).value && card.dataset[k]!==document.getElementById(id).value);
     for(const group of document.querySelectorAll('.goal-group')) group.hidden=![...group.querySelectorAll('.goal')].some(c=>!c.hidden);}
   for(const id of ['ft','fs','fp']) document.getElementById(id).onchange=filter;
-  </script><style>.goal[hidden],.goal-group[hidden],#number-target[hidden],#time-target[hidden]{display:none}.goal-group>h3{margin-bottom:10px}</style>`;
+  </script><style>.goal[hidden],.goal-group[hidden],#number-target[hidden],#time-target[hidden]{display:none}.goal-group>h3{margin-bottom:10px}.goal-title{display:flex;align-items:center;gap:10px;margin:10px 0}.goal-title .stat-symbol{width:34px;height:34px;border-radius:11px}.goal{display:flex;flex-direction:column;gap:5px}.goal .actions{margin-top:auto;padding-top:8px}</style>`;
   return shell('Metas e objetivos','/metas',content,script);
 }
