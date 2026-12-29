@@ -51,11 +51,15 @@ Para criar um estado vazio em um projeto Supabase já configurado, execute local
 node --env-file=.env scripts/create-account-state.js
 ```
 
-Para copiar o banco local para um novo identificador, com backup e conferência, execute
+Para simular a cópia local e conferir as coleções, execute
 
 ```powershell
-node --env-file=.env scripts/migrate-supabase.js --new-account
+node scripts/migrate-supabase.js
 ```
+
+A simulação cria um backup local e valida a importação em memória. Ela não faz chamadas ao Supabase. A estrutura de trabalho é atualizada somente em uma cópia temporária do backup.
+
+Após validar a integração e concluir a preparação da instância, a migração real exige a opção explícita `--execute`. Com `--new-account`, cada execução cria um identificador novo. Sem essa opção, o destino é o identificador configurado ou o estado legado.
 
 O identificador retornado pode ser usado em `LDR_ACCOUNT_ID` para selecionar esse estado em uma instância dedicada. Ele não funciona como senha ou login.
 
@@ -65,10 +69,10 @@ O modo padrão usa `data/ldr.sqlite`. O adaptador Supabase usa a Data API e mant
 
 O arquivo `supabase/schema.sql` define a estrutura da tabela. A configuração de controle de acesso do projeto Supabase ainda precisa ser concluída e verificada antes de armazenar dados pessoais. Não execute a migração de dados reais enquanto essa etapa estiver pendente.
 
-Após preparar a instância, preencha `SUPABASE_URL` e `SUPABASE_SECRET_KEY` no seu `.env` local. A migração lê o SQLite indicado em `LDR_DB_PATH`, cria uma cópia local antes de importar e confere o conteúdo e as contagens. Se já houver um estado remoto diferente, a migração é interrompida.
+Após preparar e validar a instância, a migração lê o SQLite indicado em `LDR_DB_PATH`, cria uma cópia local antes de importar e confere o conteúdo e as contagens. Se já houver um estado remoto diferente, a migração é interrompida.
 
 ```powershell
-node --env-file=.env scripts/migrate-supabase.js
+node --env-file=.env scripts/migrate-supabase.js --execute --new-account
 ```
 
 Depois de uma migração conferida, altere `LDR_STORE` para `supabase` no arquivo local e reinicie o servidor. O SQLite original permanece no computador. Para criar uma cópia manual do SQLite, execute `npm run db:backup`.

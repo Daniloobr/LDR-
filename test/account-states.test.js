@@ -42,3 +42,8 @@ test('estados de contas mantêm coleções independentes no adaptador',async()=>
   assert.equal(accountStateId(), 'personal');
   assert.throws(()=>accountStateId('invalido'));
 });
+
+test('estado incompleto não é aberto para gravação',async()=>{
+  await assert.rejects(()=>openSupabaseStore({read:async()=>({revision:0,payload:{goals:[]}})}),
+    /Estado do banco incompatível/);
+});

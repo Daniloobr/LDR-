@@ -38,9 +38,15 @@ export function remoteClient(config=supabaseConfig(), request=fetch, accountId=p
 }
 export async function openSupabaseStore(client=remoteClient()) {
   const row=await client.read();
-  if (!row) throw new Error('Banco Supabase ainda não migrado. Execute npm run db:migrate.');
+  if (!row) throw new Error('Estado da conta ainda não foi criado no Supabase.');
   let mirror=openStore(':memory:'), revision=Number(row.revision), queue=Promise.resolve();
-  mirror.importState(row.payload);
+  try {
+    const expected=Object.keys(mirror.exportState());
+    if (!row.payload || expected.some(k=>!Array.isArray(row.payload[k])) ||
+        Object.keys(row.payload).some(k=>!expected.includes(k)))
+      throw new Error('Estado do banco incompatível com esta versão do LDR.');
+    mirror.importState(row.payload);
+  } catch(error) { mirror.close(); throw error; }
   const readMethods=['latest','listDays','profile','history','goals','prs','scanned','exportState'];
   const api=Object.fromEntries(readMethods.map(name=>[name,(...args)=>mirror[name](...args)]));
   for (const name of writes) api[name]=(...args)=>{
