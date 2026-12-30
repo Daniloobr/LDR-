@@ -42,6 +42,7 @@ const branded=template
     .ldr-dashboard-nav a[data-page-link]{color:#ffac70}
     .ldr-dashboard-nav a[data-page-link="goals"]{border-top:1px solid #bca08466;border-radius:0 0 50% 50%}
     .ldr-dashboard-nav a span{font:600 9px/1.1 system-ui;text-align:center}
+    @media(min-width:761px){.analytics-panel-control{position:fixed!important;top:11px!important;right:420px!important;z-index:2147483001!important}}
     body:not(:has(.workspace :target)) .ldr-dashboard-nav a:first-child,
     body:has(#recuperacao:target) .ldr-dashboard-nav a[href="#recuperacao"],
     body:has(#geral:target) .ldr-dashboard-nav a[href="#geral"],
@@ -59,6 +60,7 @@ const branded=template
       .ldr-goals-footer{padding:0 12px 80px}
     }
     @media(max-width:760px),(max-width:900px) and (max-height:500px) and (pointer:coarse){
+      .analytics-panel-control{position:relative!important;top:auto!important;right:auto!important;z-index:auto!important}
       .ldr-dashboard-nav{position:relative;inset:auto;z-index:14;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px;max-width:none;margin:10px 12px 0;height:auto;border-radius:16px;backdrop-filter:none}
       .ldr-dashboard-nav a{width:auto;min-width:0;height:46px;min-height:44px;flex:none}
       .ldr-dashboard-nav a svg{width:20px;height:20px}
