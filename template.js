@@ -77,10 +77,10 @@ const navigation='<nav class="ldr-dashboard-nav" aria-label="Navegação LDR">'+
 export function render(data,options={}){
   const json=JSON.stringify(data).replaceAll('<','\\u003c');
   const goals=options.goals?'<div class="ldr-goals-footer">'+dashboardGoalsPanel(options.goals)+'</div>':'';
-  const note=options.syncing?'<div class="ldr-sync-note" id="sync-note">Sincronizando…</div>':
+  const note=options.syncing?'<div class="ldr-sync-note" id="sync-note">Sincronizando com a Garmin… <a href="/">Atualizar painel</a></div>':
     options.syncError?'<p class="ldr-sync-note">Sincronização indisponível. <a href="/?sync=retry">Tentar novamente</a></p>':'';
   const manual=options.manual?'<p class="ldr-sync-note">Inclui medições manuais</p>':'';
-  const page=options.syncing?branded.replace('</head>','<meta http-equiv="refresh" content="4;url=/"></head>'):branded;
+  const page=branded;
   const acct=options.account?accountBar(options.account):'';
   return page.replace(marker,()=>'<script id="data" type="text/plain">'+json+'</script>')
     .replace(/<body\b[^>]*>/i,match=>match+navigation+acct)
