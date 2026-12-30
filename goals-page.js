@@ -19,13 +19,14 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
   const timed=['pace','pr_time'].includes(v.metric);
   const timeValue=v.targetTime ?? (timed && Number.isFinite(Number(v.target)) && Number(v.target)>0 ? secondsText(Number(v.target)) : '');
   const id=editing?.id || form?.get('id') || '';
+  const dialogOpen=Boolean(editing || form || suggest);
   const active=goals.filter(g=>g.status==='active').length, achieved=goals.filter(g=>g.status==='achieved').length;
   const percentages=goals.filter(g=>g.status!=='archived').map(g=>g.progress.percent).filter(Number.isFinite);
   const avg=percentages.length?fmt(percentages.reduce((a,b)=>a+b,0)/percentages.length)+'%':'—';
   const cards=goals.map(g=>{
     const metric=allMetrics[g.metric], p=g.progress;
-    const unit=g.metric==='pace'?(g.sport==='swimming'?'s/100 m':'s/km'):metric.unit;
-    const display=n=>g.metric==='pr_time'?secondsText(n):fmt(n)+' '+unit;
+    const paceUnit=g.sport==='swimming'?'/100 m':'/km';
+    const display=n=>g.metric==='pr_time'?secondsText(n):g.metric==='pace'?secondsText(n)+paceUnit:fmt(n)+' '+metric.unit;
     return {type:g.type,html:`<article class="glass goal" data-type="${g.type}" data-sport="${g.sport}" data-period="${g.period}">
       <div class="row"><span class="tag">${statusNames[g.status]}</span><small>${periods[g.period]}</small></div>
       <div class="goal-title"><span class="stat-symbol">${icon(g.type==='PR'?'records':'goals',22)}</span><h3>${esc(g.title)}</h3></div><p>${esc(types[g.type])} · ${esc(sports[g.sport] || g.sport)}</p>
@@ -47,6 +48,7 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
   }).join('');
   const prOptions=Object.entries(distances).flatMap(([sport,ds])=>ds.map(d=>`<option value="${d}" data-sport="${sport}" ${Number(v.prDistance)===d?'selected':''}>${distanceLabel(sport,d)} · ${sports[sport]}</option>`)).join('');
   const content=`<p class="intro">Acompanhe objetivos com seus dados registrados. Metas semanais e mensais se renovam no calendário.</p>
+    ${!dialogOpen && error?`<p class="error" role="alert">${esc(error)}</p>`:''}
     <div class="grid">${statCard('Ativas',active,'active')}${statCard('Atingidas',achieved,'achieved')}${statCard('Progresso médio',avg,'progress')}</div>
     <section class="section"><div class="row"><h2>Suas metas</h2><button id="create">${goals.length?'Criar meta':'Criar primeira meta'}</button></div>
     <div class="fields glass"><label>Tipo<select id="ft"><option value="">Todos</option>${options(types,'')}</select></label>
@@ -54,8 +56,8 @@ export function goalsPage(store,today,{editId,error='',form,suggest=false}={}) {
     <label>Período<select id="fp"><option value="">Todos</option>${options(periods,'')}</select></label></div>
     <div id="cards">${groups || '<p class="glass section">Você ainda não criou metas.</p>'}</div>
     ${count?`<p class="section"><a href="/metas?sugestao=1">Sugerir meta de ${count} sessões com base nos últimos 7 dias</a></p>`:''}</section>
-    <dialog id="editor" ${editing || form || suggest?'data-open':''}><h2>${id?'Editar meta':'Criar meta'}</h2>
-    ${error?`<p class="error" role="alert">${esc(error)}</p>`:''}
+    <dialog id="editor" ${dialogOpen?'data-open':''}><h2>${id?'Editar meta':'Criar meta'}</h2>
+    ${dialogOpen && error?`<p class="error" role="alert">${esc(error)}</p>`:''}
     <form method="post" action="/metas"><input type="hidden" name="action" value="save"><input type="hidden" name="id" value="${esc(id)}">
     <div class="fields"><label>Nome<input required maxlength="80" name="title" value="${esc(v.title)}"></label>
     <label>Métrica<select name="metric" id="metric">${options(allMetrics,v.metric)}</select></label>

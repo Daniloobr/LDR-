@@ -24,7 +24,7 @@ export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite')
       id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, metric TEXT NOT NULL,
       sport TEXT NOT NULL, direction TEXT NOT NULL, target REAL NOT NULL,
       start_date TEXT NOT NULL, end_date TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL, achieved_at TEXT
     );
     CREATE TABLE IF NOT EXISTS personal_records (id TEXT PRIMARY KEY, payload TEXT NOT NULL, discarded INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS pr_scans (activity_id INTEGER PRIMARY KEY, scanned_at TEXT NOT NULL);
@@ -32,7 +32,7 @@ export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite')
   const goalColumns = new Set(db.prepare('PRAGMA table_info(goals)').all().map(c => c.name));
   for (const [name, definition] of Object.entries({
     type:"TEXT NOT NULL DEFAULT 'HEALTH'", period:"TEXT NOT NULL DEFAULT 'custom'",
-    baseline:'REAL', status_override:'TEXT', updated_at:'TEXT', pr_distance:'REAL'
+    baseline:'REAL', status_override:'TEXT', updated_at:'TEXT', pr_distance:'REAL', achieved_at:'TEXT'
   })) if (!goalColumns.has(name)) db.exec('ALTER TABLE goals ADD COLUMN ' + name + ' ' + definition);
   if (!goalColumns.has('type')) db.exec(`UPDATE goals SET type=CASE metric
     WHEN 'distance' THEN 'DISTANCE' WHEN 'sessions' THEN 'FREQUENCY'
@@ -57,7 +57,7 @@ export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite')
     for (const d of value.days) upsertDay.run(d.date, d.sleep ?? null, d.hrv ?? null, d.rest ?? null,
       d.ready ?? null, d.strain ?? null, value.at);
     // Uma lista recebida substitui as sessões do intervalo para evitar duplicatas.
-    if (value.sessions.length && value.days.length) {
+    if (value.days.length) {
       removeSessions.run(value.days[0].date, value.today);
       const counts = new Map();
       for (const s of value.sessions) {
@@ -86,7 +86,8 @@ export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite')
   }
   const goalSelect = `SELECT id,title,metric,sport,direction,target,start_date AS start,
     end_date AS end,archived,created_at AS createdAt,type,period,baseline,status_override AS statusOverride,
-    coalesce(updated_at,created_at) AS updatedAt,pr_distance AS prDistance FROM goals`;
+    coalesce(updated_at,created_at) AS updatedAt,coalesce(achieved_at,updated_at,created_at) AS achievedAt,
+    pr_distance AS prDistance FROM goals`;
   const goalValues = g => [g.title,g.metric,g.sport,g.direction,g.target,g.start,g.end];
   const historyDays = db.prepare(`WITH dates AS (
     SELECT date FROM garmin_days WHERE date BETWEEN ? AND ?
@@ -143,8 +144,9 @@ export function openStore(path = process.env.LDR_DB_PATH || './data/ldr.sqlite')
       if (!result.changes) throw new Error('Meta não encontrada.');
     },
     achieveGoal(id) {
-      const result=db.prepare("UPDATE goals SET status_override='achieved',updated_at=? WHERE id=? AND archived=0")
-        .run(new Date().toISOString(),id);
+      const now=new Date().toISOString();
+      const result=db.prepare("UPDATE goals SET status_override='achieved',achieved_at=?,updated_at=? WHERE id=? AND archived=0")
+        .run(now,now,id);
       if (!result.changes) throw new Error('Meta não encontrada.');
     },
     prs() { return db.prepare('SELECT payload,discarded FROM personal_records').all()

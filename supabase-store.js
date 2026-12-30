@@ -20,7 +20,7 @@ export function remoteClient(config=supabaseConfig(), request=fetch, accountId=p
   const selection='?id=eq.'+encodeURIComponent(stateId);
   async function call(method, query='', body, prefer) {
     const response=await request(config.url + '/rest/v1/ldr_state' + query, {
-      method, headers:{apikey:config.key,'Content-Type':'application/json',...(prefer ? {Prefer:prefer} : {})},
+      method, headers:{apikey:config.key,Authorization:'Bearer '+config.key,'Content-Type':'application/json',...(prefer ? {Prefer:prefer} : {})},
       ...(body ? {body:JSON.stringify(body)} : {}), signal:AbortSignal.timeout(60000)
     });
     if (!response.ok) throw new Error('Supabase indisponível (' + response.status + ').');

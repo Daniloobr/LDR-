@@ -108,7 +108,7 @@ npm test
 
 Os testes usam bancos temporários e respostas simuladas. Cobrem persistência após reinício, metas por modalidade e período, referências de recorde, leitura FIT sintética, descarte, recálculo repetido e o adaptador Supabase simulado.
 
-Para conferir a interface com dados fictícios isolados, execute `node scripts/preview-fixture.js`. O script usa um banco temporário próprio. A prévia fica na porta 4321. Para conferir larguras de 375 e 1440 pixels, execute `node scripts/viewport-preview.js` e abra http://127.0.0.1:4322/?page=metas&width=375. Troque `page` para `recordes` e `width` para `1440` conforme necessário.
+Para conferir a interface com dados fictícios isolados, execute `node scripts/preview-fixture.js`. O script usa um banco temporário próprio, imprime as credenciais da conta de demonstração e exige login na porta 4321. Para conferir larguras de 375 e 1440 pixels, execute `node scripts/viewport-preview.js` e abra http://127.0.0.1:4322/?page=metas&width=375. Troque `page` para `recordes` e `width` para `1440` conforme necessário.
 
 As capturas em `docs/screenshots/` usam apenas essa prévia sintética. Nenhuma marca fictícia é inserida no banco pessoal.
 

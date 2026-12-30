@@ -4,6 +4,14 @@ import { distances, distanceLabel, secondsText, bestMarks } from './prs.js';
 import { sports } from './goals.js';
 const options=(selected)=>Object.entries(distances).flatMap(([sport,ds])=>[...ds,0].map(d=>
   `<option value="${d}" data-sport="${sport}" ${Number(selected)===d?'selected':''}>${d?distanceLabel(sport,d):'Maior distância'} · ${sports[sport]}</option>`)).join('');
+function subtractMonths(date, months) {
+  const [year, month, day] = date.split('-').map(Number);
+  const total = year * 12 + (month - 1) - months;
+  const targetYear = Math.floor(total / 12);
+  const targetMonth = total % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
+}
 function chart(marks,sport,distance) {
   const points=marks.filter(p=>!p.discarded && p.sport===sport && p.distanceM===distance)
     .sort((a,b)=>a.date.localeCompare(b.date)).map(p=>({date:p.date,v:distance?p.timeSeconds:p.maxM}));
@@ -19,23 +27,20 @@ function chart(marks,sport,distance) {
 export function prsPage(store,today,{error='',form,notice='',sport='running',distance=5000,months='all'}={}) {
   if (!Object.hasOwn(distances,sport)) sport='running';
   if (![...distances[sport],0].includes(distance)) distance=distances[sport][0];
-  const all=store.prs(), best=bestMarks(all), visible=all.filter(p=>!p.discarded && p.sport===sport);
+  const all=store.prs(), best=bestMarks(all);
+  const visible=all.filter(p=>!p.discarded && p.sport===sport && p.distanceM===distance);
   let cutoff='0000-00-00';
-  if (['3','6','12'].includes(months)) {
-    const d=new Date(today+'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth()-Number(months)); cutoff=d.toISOString().slice(0,10);
-  }
+  if (['3','6','12'].includes(months)) cutoff=subtractMonths(today,Number(months));
   const rows=visible.filter(p=>p.date>=cutoff).sort((a,b)=>b.date.localeCompare(a.date));
-  const fastest=best.filter(p=>p.sport===sport);
+  const fastest=best.filter(p=>p.sport===sport && p.distanceM===distance);
   const newest=rows[0], oldest=rows.at(-1);
   const improvements=[];
-  for (const d of [...distances[sport],0]) {
-    const seq=rows.filter(p=>p.distanceM===d).sort((a,b)=>a.date.localeCompare(b.date));
-    if (seq.length>1) {
-      const delta=d?seq[0].timeSeconds-Math.min(...seq.map(p=>p.timeSeconds)):Math.max(...seq.map(p=>p.maxM))-seq[0].maxM;
-      if(delta>0) improvements.push({d,delta});
-    }
+  const chronological=[...rows].sort((a,b)=>a.date.localeCompare(b.date));
+  if (chronological.length>1) {
+    const delta=distance?chronological[0].timeSeconds-Math.min(...chronological.map(p=>p.timeSeconds)):Math.max(...chronological.map(p=>p.maxM))-chronological[0].maxM;
+    if(delta>0) improvements.push({d:distance,delta});
   }
-  const improvement=improvements.sort((a,b)=>b.delta-a.delta)[0];
+  const improvement=improvements[0];
   const label=p=>p.distanceM?distanceLabel(p.sport,p.distanceM):'Maior distância';
   const value=p=>p.distanceM?secondsText(p.timeSeconds):fmt(p.maxM)+' m';
   const pace=p=>p.distanceM?secondsText(p.timeSeconds/p.distanceM*(p.sport==='swimming'?100:1000))+(p.sport==='swimming'?'/100 m':'/km'):'—';
@@ -56,7 +61,7 @@ export function prsPage(store,today,{error='',form,notice='',sport='running',dis
   <section class="section glass"><h2>Evolução · ${distance?distanceLabel(sport,distance):'Maior distância'}</h2>${chart(rows,sport,distance)}</section>
   <section class="section"><h2>Histórico</h2><div class="glass scroll"><table><thead><tr><th>Data</th><th>Distância</th><th>Marca</th><th>Pace</th><th>Origem</th><th></th></tr></thead><tbody>
   ${rows.map(p=>`<tr><td>${dateLabel(p.date)}</td><td>${label(p)}</td><td>${value(p)}</td><td>${pace(p)}</td><td>${p.source==='manual'?'Manual':'FIT'}</td>
-  <td><form method="post" action="/recordes" onsubmit="return confirm('Descartar esta marca?')"><input type="hidden" name="id" value="${esc(p.id)}"><button class="quiet" name="action" value="discard">Descartar</button></form></td></tr>`).join('') || '<tr><td colspan="6">Nenhuma marca neste período.</td></tr>'}
+  <td><form method="post" action="/recordes" onsubmit="return confirm('Descartar esta marca?')"><input type="hidden" name="id" value="${esc(p.id)}"><button class="quiet" name="action" value="discard">Descartar</button></form></td></tr>`).join('') || '<tr><td colspan="6">Nenhuma marca para este filtro.</td></tr>'}
   </tbody></table></div></section>
   <section class="section glass"><h2>Registrar marca manual</h2><form method="post" action="/recordes">
   <input type="hidden" name="action" value="save"><div class="fields">

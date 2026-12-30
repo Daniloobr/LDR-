@@ -87,8 +87,9 @@ export function evaluateGoal(goal,history,marks,today) {
       percent=value<=goal.target ? 100 : 100*goal.target/value;
     }
   } else ({value,percent,samples}=progressFor(g,history.days,history.sessions,today));
+  const achievedAt=goal.achievedAt ?? goal.updatedAt;
   const achieved=(percent===100) || (goal.statusOverride==='achieved' &&
-    (!['weekly','monthly'].includes(goal.period) || goal.updatedAt?.slice(0,10)>=window.start));
+    (!['weekly','monthly'].includes(goal.period) || achievedAt?.slice(0,10)>=window.start));
   const status=goal.archived ? 'archived' : achieved ? 'achieved' : today>window.end ? 'missed' : 'active';
   const observed=goal.metric==='pr_time' ?
     bestMarks(marks).find(p=>p.sport===goal.sport && p.distanceM===goal.prDistance)?.date ?? null :

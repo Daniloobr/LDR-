@@ -43,7 +43,7 @@ export function accountBar({ user, garmin, csrfToken }) {
     .ldr-garmin-msg{margin-top:10px;font-size:13px;min-height:18px;color:#ffd0b4}
     .ldr-garmin-msg.ok{color:#a5ecd0}
     .ldr-check{display:flex!important;align-items:center;gap:8px;font-weight:500!important;font-size:12px!important;color:#c7b5a6!important;margin-top:10px!important}
-    @media(max-width:760px){.ldr-account-bar{top:8px!important;right:8px!important;left:8px!important;justify-content:space-between;border-radius:14px}}
+    @media(max-width:760px){.ldr-account-bar{position:relative!important;top:auto!important;right:auto!important;left:auto!important;margin:8px 12px 0!important;justify-content:space-between;border-radius:14px}}
   </style>
   <div class="ldr-account-bar" data-csrf="${esc(csrfToken || '')}">
     <strong title="${esc(user.email)}">${esc(user.name)}</strong>

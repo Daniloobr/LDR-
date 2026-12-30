@@ -12,7 +12,7 @@ export function shell(title,active,content,script='',account=null) {
     .map(([url,label,symbol])=>`<a href="${url}" ${url===active?'aria-current="page"':''}>${icon(symbol,24)}<span>${label}</span></a>`).join('');
   const symbol=active==='/metas'?'goals':active==='/recordes'?'records':'dashboard';
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LDR · ${esc(title)}</title><style>
+  <link rel="icon" href="/assets/ldr-logo.svg" type="image/svg+xml"><title>LDR · ${esc(title)}</title><style>
   @import url('https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap');
   :root{--bg:#211a15;--surface:#30241d;--line:#74543d;--accent:#ff9a5c;--ink:#f6eee3;--muted:#c6b3a2}
   *{box-sizing:border-box}body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 85% 0%,#493024,var(--bg) 65%);min-height:100vh;font:15px/1.5 Manrope,system-ui,sans-serif}
@@ -33,7 +33,7 @@ export function shell(title,active,content,script='',account=null) {
   .tag{background:#64412d;color:#ffd0ab;border-radius:20px;padding:3px 10px;font-size:12px}.track{height:8px;background:#604b3c;border-radius:8px;overflow:hidden;margin:10px 0}.track i{display:block;height:100%;background:var(--accent)}
   a{color:#ffb47d}button,input,select{font:inherit;color:inherit;border-radius:9px;border:1px solid #795c48;padding:9px 11px;max-width:100%;min-width:0}
   input,select{background:#2a211c;width:100%}button,.primary{background:var(--accent);color:#231b16;font-weight:700;cursor:pointer}
-  .quiet{background:transparent;color:#ffb47d;padding:6px 10px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
+  .quiet{background:transparent;color:#ffb47d;padding:6px 10px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;align-items:end}.fields>button{min-height:46px}
   label{display:grid;gap:4px}form.inline{display:inline}form.inline button{width:auto}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
   dialog{background:var(--surface);color:inherit;border:1px solid #795c48;border-radius:18px;width:min(650px,94vw);max-height:90vh;overflow:auto;padding:22px}
   dialog::backdrop{background:#0009}.error{color:#ffd0b4;margin:10px 0}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #76594366}

@@ -13,7 +13,7 @@ function sportIcon(d) {
 export function loginPage() {
   const sports = disciplines.map(([name, path]) => `<span class="sport">${sportIcon(path)}${name}</span>`).join('');
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1"><title>LDR · Área do atleta</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/assets/ldr-logo.svg" type="image/svg+xml"><title>LDR · Área do atleta</title>
   <style>
   :root{color-scheme:dark;--bg:#10191b;--ink:#f5f1e9;--muted:#a9b6b4;--accent:#ff9b55;--line:#344447;--danger:#ff8f8f;--ok:#7ce0b2}
   *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -259,7 +259,11 @@ export function loginPage() {
       if (!result.ok) return showAlert(result.data.error || 'Não foi possível processar a solicitação.', 'error');
       let msg = result.data.message || 'Se o e-mail estiver cadastrado, as instruções foram geradas.';
       if (result.data.devResetToken) {
-        msg += ' (Modo sem SMTP — token de teste disponível no log local do servidor.)';
+        document.getElementById('reset-token').value = result.data.devResetToken;
+        msg += ' (Ambiente de teste: token preenchido automaticamente.)';
+        showAlert(msg, 'success');
+        switchView('reset');
+        return;
       }
       showAlert(msg, 'success');
     });

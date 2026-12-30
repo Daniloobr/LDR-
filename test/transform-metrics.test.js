@@ -12,3 +12,15 @@ test('preserva medições disponíveis sem preencher lacunas', () => {
   assert.deepEqual(data.days[1],{date:'2025-01-02'});
   assert.equal(data.sessions[0].r.averageSpeedKmh,18);
 });
+test('aceita resumo de sono aninhado em dailySleepDTO', () => {
+  const data=transform({start:'2025-01-01',today:'2025-01-02',zone:'UTC',at:'2025-01-02T12:00:00Z',
+    sleep:[{calendarDate:'2025-01-01',sleepTimeSeconds:21600,dailySleepDTO:{sleepTimeSeconds:25200}}]});
+  validate(data);
+  assert.equal(data.days[0].sleep,420);
+});
+test('usa sono de nível externo quando dailySleepDTO não traz duração', () => {
+  const data=transform({start:'2025-01-01',today:'2025-01-02',zone:'UTC',at:'2025-01-02T12:00:00Z',
+    sleep:[{calendarDate:'2025-01-01',sleepTimeSeconds:21600,dailySleepDTO:{}}]});
+  validate(data);
+  assert.equal(data.days[0].sleep,360);
+});

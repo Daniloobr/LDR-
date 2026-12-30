@@ -64,7 +64,7 @@ test('T1–T4, T6, T9: cadastro, login, rate limit, sessão, reset, isolamento d
     assert.equal(healthRes.status, 200);
     assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
-    assert.equal(healthRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(healthRes.headers.get('referrer-policy'), 'same-origin');
     assert.equal((await healthRes.json()).db, 'ok');
 
     // T1: Cadastro válido -> 201; duplicado -> 409; senha fraca -> 400
@@ -384,6 +384,16 @@ test('T5 e T8: Garmin individual por usuário, criptografia, sync isolado e desc
     });
     assert.equal(expiredSync.status, 401);
     assert.equal((await (await fetch(base + '/api/garmin/status', { headers: { Cookie: alice.cookie } })).json()).status, 'expired');
+
+    const revokedDb = openSqliteAuthDb(authDbPath);
+    const aliceRevoked = await revokedDb.findUserByEmail('alice@example.com');
+    await revokedDb.updateGarminStatus(aliceRevoked.id, 'revoked');
+    await revokedDb.close();
+    const revokedStatus = await fetch(base + '/api/status', { headers: { Cookie: alice.cookie } });
+    assert.equal(revokedStatus.status, 401);
+    const revokedBody = await revokedStatus.json();
+    assert.equal(revokedBody.status, 'revoked');
+    assert.match(revokedBody.error, /Reconecte/);
   } finally {
     if (child.exitCode === null) {
       const exited = once(child, 'exit');

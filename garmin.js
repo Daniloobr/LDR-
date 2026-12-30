@@ -157,12 +157,18 @@ export function createGarminClient({ apiKey, getApiKey, zone, onAuthFailure } = 
     for (let i = 0; i < dates.length; i += 28) {
       const from = dates[i], end = dates[Math.min(i + 27, dates.length - 1)];
       const range = { startDate: from, endDate: end };
-      sleep.push(...(await read('/sleep-service/sleep/dailySleepSummariesByDate', range) ?? []));
+      const sleepBatch = await read('/sleep-service/sleep/dailySleepSummariesByDate', range);
+      if (Array.isArray(sleepBatch)) sleep.push(...sleepBatch);
+      else if (sleepBatch) sleep.push(sleepBatch);
       const h = await read('/hrv-service/hrv/daily/' + from + '/' + end);
-      hrv.push(...(h?.hrvSummaries ?? []));
+      if (Array.isArray(h?.hrvSummaries)) hrv.push(...h.hrvSummaries);
+      else if (h?.hrvSummaries) hrv.push(h.hrvSummaries);
       const s = await read('/usersummary-service/v2/dailysummaries', range);
-      summaries.push(...(s?.data ?? []));
-      battery.push(...(await read('/wellness-service/wellness/bodyBattery/reports/daily', range) ?? []));
+      if (Array.isArray(s?.data)) summaries.push(...s.data);
+      else if (s?.data) summaries.push(s.data);
+      const batteryBatch = await read('/wellness-service/wellness/bodyBattery/reports/daily', range);
+      if (Array.isArray(batteryBatch)) battery.push(...batteryBatch);
+      else if (batteryBatch) battery.push(batteryBatch);
     }
     for (let offset = 0; ; ) {
       const page = await read('/activitylist-service/activities/search/activities', {

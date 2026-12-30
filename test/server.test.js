@@ -77,6 +77,7 @@ test('servidor exige login e permite fluxo completo após autenticação', async
       body: new URLSearchParams({ action: 'day', date: '2020-01-01', sleep: '99999' })
     });
     assert.equal(invalid.status, 400);
+    assert.match(await invalid.text(), /Medição inválida/);
 
     const goals = await fetch(base + '/metas', { headers: { Cookie: cookie } });
     assert.equal(goals.status, 200);
@@ -104,6 +105,11 @@ test('servidor exige login e permite fluxo completo após autenticação', async
     const badEditGoal = await fetch(base + '/metas?editar=abc', { headers: { Cookie: cookie } });
     assert.equal(badEditGoal.status, 400);
     assert.match(await badEditGoal.text(), /Meta inválida/);
+    const missingEditGoal = await fetch(base + '/metas?editar=999999', { headers: { Cookie: cookie } });
+    assert.equal(missingEditGoal.status, 400);
+    const missingEditHtml = await missingEditGoal.text();
+    assert.match(missingEditHtml, /Meta não encontrada/);
+    assert.ok(missingEditHtml.indexOf('class="error"') < missingEditHtml.indexOf('<dialog id="editor"'));
 
     const dupPayload = JSON.stringify({
       title: 'Meta Duplo Clique', metric: 'sessions', sport: 'running',

@@ -7,8 +7,8 @@ export function dashboardGoalsPanel(goals) {
     .sort((a,b)=>Number(a.status==='achieved')-Number(b.status==='achieved')).slice(0,3);
   const cards=selected.map(g=>{
     const p=g.progress, metric=allMetrics[g.metric];
-    const unit=g.metric==='pace'?(g.sport==='swimming'?'s/100 m':'s/km'):metric.unit;
-    const value=v=>g.metric==='pr_time'?secondsText(v):fmt(v)+' '+unit;
+    const paceUnit=g.sport==='swimming'?'/100 m':'/km';
+    const value=v=>g.metric==='pr_time'?secondsText(v):g.metric==='pace'?secondsText(v)+paceUnit:fmt(v)+' '+metric.unit;
     const detail=g.metric==='pr_time' ? distanceLabel(g.sport,g.prDistance)+' · alvo '+value(g.target) :
       metric.label+' · alvo '+value(g.target);
     return `<article class="ldr-goal-card"><strong>${esc(g.title)}</strong><span>${esc(detail)}</span>

@@ -23,10 +23,11 @@ if(template.includes(abOriginal)){
 const logo='data:image/svg+xml;base64,'+readFileSync(new URL('./assets/ldr-logo.svg',import.meta.url)).toString('base64');
 const branded=template
   .replace('connect-src data: blob:;',"connect-src 'self' data: blob:;")
+  .replace('img-src data: blob:;',"img-src 'self' data: blob:;")
   .replace(`script-src 'sha256-${origScriptHash}'`,`script-src 'self' 'sha256-${scriptHash}'`)
   .replace("form-action 'none';","form-action 'self';")
   .replace('<title>Gavu · Meu painel de treino</title>','<title>LDR · Dashboard</title>')
-  .replace('</head>',`<style>
+  .replace('</head>',`<link rel="icon" href="/assets/ldr-logo.svg" type="image/svg+xml"><style>
     .brand-row img,.panel-brand img{display:none!important}
     .brand-row::before,.panel-brand::before{content: "LDR";font:700 28px Arial,sans-serif;letter-spacing:-1px;color:inherit;display:inline-block;padding-left:34px;min-height:28px;background:url("${logo}") no-repeat left center / 28px 28px}
     #page-content>.live-notice:first-child,#conheca-a-gavu,a[href*="conheca-a-gavu"]{display:none!important}

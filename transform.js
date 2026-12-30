@@ -38,8 +38,9 @@ export function transform({ sleep = [], hrv = [], summaries = [], battery = [], 
   const days = datesBetween(start, today).map(date => ({ date }));
   const byDate = new Map(days.map(d => [d.date, d]));
   for (const item of sleep) {
-    const day = byDate.get(item.calendarDate);
-    if (day) put(day, 'sleep', item.sleepTimeSeconds, 1 / 60);
+    const value = item?.dailySleepDTO ?? item;
+    const day = byDate.get(value?.calendarDate ?? item?.calendarDate);
+    if (day) put(day, 'sleep', value?.sleepTimeSeconds ?? item?.sleepTimeSeconds, 1 / 60);
   }
   for (const item of hrv) {
     const day = byDate.get(item.calendarDate);

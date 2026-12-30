@@ -149,37 +149,65 @@ export function publicGarminStatus(cred) {
 function createUserStoreCache(adapter) {
   const handles = new Map();
   const queues = new Map();
+  const shouldRefresh = () => Boolean(process.env.VERCEL);
 
-  async function loadHandle(userId, forceRefresh = Boolean(process.env.VERCEL)) {
-    const existing = handles.get(userId);
-    if (existing && !forceRefresh) return existing;
-    if (existing && forceRefresh) {
-      existing.mirror.close();
-      handles.delete(userId);
-    }
+  function enqueue(userId, fn) {
+    const previous = queues.get(userId) || Promise.resolve();
+    const next = previous.then(fn);
+    const tail = next.then(() => {}, () => {});
+    queues.set(userId, tail);
+    tail.then(() => { if (queues.get(userId) === tail) queues.delete(userId); });
+    return next;
+  }
+
+  async function fetchHandle(userId) {
     const row = await adapter.getUserData(userId);
     const payload = row ? normalizeUserPayload(row.payload) : emptyUserPayload();
     const revision = row ? Number(row.revision) : 0;
     const mirror = openStore(':memory:');
-    mirror.importState(payload);
-    const handle = { mirror, revision };
-    handles.set(userId, handle);
-    return handle;
+    try { mirror.importState(payload); }
+    catch (error) {
+      try { mirror.close(); } catch {}
+      throw error;
+    }
+    return { mirror, revision };
+  }
+
+  function installHandle(userId, fresh) {
+    const previous = handles.get(userId);
+    handles.set(userId, fresh);
+    if (previous) {
+      try { previous.mirror.close(); } catch {}
+    }
+    return fresh;
+  }
+
+  async function ensureHandle(userId, forceRefresh) {
+    const existing = handles.get(userId);
+    if (existing && !forceRefresh) return existing;
+    return installHandle(userId, await fetchHandle(userId));
+  }
+
+  function loadHandle(userId, forceRefresh = shouldRefresh()) {
+    return enqueue(userId, () => ensureHandle(userId, forceRefresh));
+  }
+
+  function evictHandle(userId) {
+    const old = handles.get(userId);
+    if (old) {
+      handles.delete(userId);
+      try { old.mirror.close(); } catch {}
+    }
   }
 
   function wrapUserStore(userId) {
     if (!userId || typeof userId !== 'string') throw new Error('userId obrigatório.');
-    const enqueue = fn => {
-      const prev = queues.get(userId) || Promise.resolve();
-      const next = prev.then(fn);
-      queues.set(userId, next.catch(() => {}));
-      return next;
-    };
 
     const api = {
       userId,
       async init() {
-        await loadHandle(userId);
+        if (handles.has(userId) && !shouldRefresh()) return api;
+        await loadHandle(userId, shouldRefresh());
         return api;
       }
     };
@@ -197,35 +225,26 @@ function createUserStoreCache(adapter) {
     }
 
     for (const method of USER_DATA_WRITE_METHODS) {
-      api[method] = (...args) => enqueue(async () => {
-        const handle = await loadHandle(userId);
+      api[method] = (...args) => enqueue(userId, async () => {
+        const handle = await ensureHandle(userId, shouldRefresh());
         const candidate = openStore(':memory:');
         try {
           candidate.importState(handle.mirror.exportState());
           const result = candidate[method](...args);
           const nextPayload = candidate.exportState();
           const saved = await adapter.saveUserData(userId, nextPayload, handle.revision);
-          handle.mirror.close();
-          handle.mirror = candidate;
-          handle.revision = saved.revision;
+          installHandle(userId, { mirror: candidate, revision: saved.revision });
           return result;
         } catch (error) {
-          candidate.close();
+          try { candidate.close(); } catch {}
           throw error;
         }
       });
     }
 
-    api.reload = () => enqueue(async () => {
-      const old = handles.get(userId);
-      if (old) { old.mirror.close(); handles.delete(userId); }
-      await loadHandle(userId);
-    });
+    api.reload = () => loadHandle(userId, true);
 
-    api.evict = () => {
-      const old = handles.get(userId);
-      if (old) { old.mirror.close(); handles.delete(userId); }
-    };
+    api.evict = () => enqueue(userId, async () => { evictHandle(userId); });
 
     return api;
   }
@@ -237,12 +256,12 @@ function createUserStoreCache(adapter) {
       return store;
     },
     evictUser(userId) {
-      const old = handles.get(userId);
-      if (old) { old.mirror.close(); handles.delete(userId); }
-      queues.delete(userId);
+      return enqueue(userId, async () => { evictHandle(userId); });
     },
     closeAll() {
-      for (const h of handles.values()) h.mirror.close();
+      for (const h of handles.values()) {
+        try { h.mirror.close(); } catch {}
+      }
       handles.clear();
       queues.clear();
     }

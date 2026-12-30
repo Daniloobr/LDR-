@@ -270,6 +270,8 @@ async function getUserGarminClientForSync(userId) {
   const client = getUserGarminClient(userId, plainKey, {
     zone: process.env.GARMIN_ZONE || 'America/Sao_Paulo',
     onAuthFailure: async status => {
+      const current = await authDb.getGarminCredentials(userId);
+      if (!current || current.apiKeyEncrypted !== cred.apiKeyEncrypted) return;
       await authDb.updateGarminStatus(userId, 'expired');
       userSyncState.set(userId, 'expired');
       clearUserGarminClient(userId);
@@ -298,13 +300,24 @@ async function syncUserGarmin(userId, { force = false } = {}) {
       throw new Error('Limite de dados excedido.');
     }
     const userStore = await authDb.getUserStore(userId);
-    await userStore.saveSnapshot(value);
-    const nowIso = new Date().toISOString();
-    await authDb.updateGarminStatus(userId, 'connected', nowIso);
+    await withUserWriteLock(userId, async () => {
+      const current = await authDb.getGarminCredentials(userId);
+      if (!current || current.status !== 'connected' || current.apiKeyEncrypted !== cred.apiKeyEncrypted) {
+        const error = new GarminAuthError('Conta Garmin alterada durante a sincronização.', 401);
+        error.code = 'SYNC_CANCELLED';
+        throw error;
+      }
+      await userStore.saveSnapshot(value);
+      await authDb.updateGarminStatus(userId, 'connected', new Date().toISOString());
+    });
     userSyncState.set(userId, 'ready');
     userDataCache.set(userId, { time: Date.now(), value });
     // Recálculo de PRs assíncrono usando apenas a credencial do usuário autenticado.
-    recalculate(userStore, client).catch(() => {});
+    withUserWriteLock(userId, async () => {
+      const current = await authDb.getGarminCredentials(userId);
+      if (!current || current.status !== 'connected' || current.apiKeyEncrypted !== cred.apiKeyEncrypted) return;
+      await recalculate(userStore, client);
+    }).catch(() => {});
     logger.info('garmin_sync_ok', {
       userId,
       days: value.days.length,
@@ -312,9 +325,17 @@ async function syncUserGarmin(userId, { force = false } = {}) {
       battery: value.battery.length
     });
     return value;
-  })().catch(error => {
-    if (error instanceof GarminAuthError) userSyncState.set(userId, 'expired');
-    else userSyncState.set(userId, 'error');
+  })().catch(async error => {
+    if (error.code === 'SYNC_CANCELLED') userSyncState.set(userId, 'idle');
+    else if (error instanceof GarminAuthError) {
+      try {
+        const authDb = await getAuthDb();
+        const current = await authDb.getGarminCredentials(userId);
+        userSyncState.set(userId, !current ? 'idle' : current.status === 'connected' ? 'idle' : 'expired');
+      } catch {
+        userSyncState.set(userId, 'expired');
+      }
+    } else userSyncState.set(userId, 'error');
     throw error;
   }).finally(() => {
     userPendingSync.delete(userId);
@@ -336,6 +357,12 @@ function maybeStartUserSync(userId, cred) {
   return true;
 }
 
+function disconnectedSource(data) {
+  const copy = structuredClone(data);
+  copy.source = (copy.source || []).map(s => ({ ...s, status: 'disconnected' }));
+  return copy;
+}
+
 async function userDashboardData(userId, userStore) {
   const authDb = await getAuthDb();
   const cred = await authDb.getGarminCredentials(userId);
@@ -343,14 +370,11 @@ async function userDashboardData(userId, userStore) {
   if (cred?.status === 'connected') {
     try { base = await syncUserGarmin(userId); }
     catch {
-      if (base) base.source = (base.source || []).map(s => ({ ...s, status: 'disconnected' }));
+      if (base) base = disconnectedSource(base);
     }
   }
   if (!base) base = previewData();
-  else if (!cred || cred.status !== 'connected') {
-    base = structuredClone(base);
-    base.source = (base.source || []).map(s => ({ ...s, status: 'disconnected' }));
-  }
+  else if (!cred || cred.status !== 'connected') base = disconnectedSource(base);
   return addManualDays(base, userStore.listDays());
 }
 
@@ -388,6 +412,10 @@ export async function handleRequest(req, res) {
       return res.end(heroSvg);
     }
     if (req.method === 'GET' && path === '/assets/ldr-logo.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      return res.end(logoSvg);
+    }
+    if (req.method === 'GET' && path === '/favicon.ico') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
       return res.end(logoSvg);
     }
@@ -635,16 +663,19 @@ export async function handleRequest(req, res) {
 
       const apiKeyEncrypted = encryptSecret(apiKey);
       const apiKeyLast4 = apiKey.slice(-4);
-      const saved = await authDb.upsertGarminCredentials({
-        userId: user.id,
-        apiKeyEncrypted,
-        apiKeyLast4,
-        garminUserId: verified.garminUserId,
-        status: 'connected'
+      const saved = await withUserWriteLock(user.id, async () => {
+        const credential = await authDb.upsertGarminCredentials({
+          userId: user.id,
+          apiKeyEncrypted,
+          apiKeyLast4,
+          garminUserId: verified.garminUserId,
+          status: 'connected'
+        });
+        clearUserGarminClient(user.id);
+        userDataCache.delete(user.id);
+        userSyncState.set(user.id, 'idle');
+        return credential;
       });
-      clearUserGarminClient(user.id);
-      userDataCache.delete(user.id);
-      userSyncState.set(user.id, 'idle');
       await authDb.logAudit({
         userId: user.id,
         event: 'garmin_connected',
@@ -658,14 +689,16 @@ export async function handleRequest(req, res) {
     if (path === '/api/garmin/connect' && req.method === 'DELETE') {
       if (!verifyCsrf(req, session)) return json(403, { error: 'Token CSRF inválido.' });
       const deleteData = urlObj.searchParams.get('deleteData') === 'true';
-      await authDb.deleteGarminCredentials(user.id);
-      clearUserGarminClient(user.id);
-      userDataCache.delete(user.id);
-      userSyncState.set(user.id, 'idle');
-      if (deleteData) {
-        await authDb.saveUserData(user.id, emptyUserPayload());
-        authDb.evictUser(user.id);
-      }
+      await withUserWriteLock(user.id, async () => {
+        await authDb.deleteGarminCredentials(user.id);
+        clearUserGarminClient(user.id);
+        userDataCache.delete(user.id);
+        userSyncState.set(user.id, 'idle');
+        if (deleteData) {
+          await authDb.saveUserData(user.id, emptyUserPayload());
+          await authDb.evictUser(user.id);
+        }
+      });
       await authDb.logAudit({ userId: user.id, event: 'garmin_disconnected', ip, detail: { deleteData } });
       logger.info('garmin_disconnected', { userId: user.id, deleteData });
       return json(200, { ok: true, status: 'disconnected', dataDeleted: deleteData });
@@ -686,6 +719,9 @@ export async function handleRequest(req, res) {
           }
         });
       } catch (error) {
+        if (error.code === 'SYNC_CANCELLED') {
+          return json(409, { error: error.message, status: 'cancelled' });
+        }
         if (error instanceof GarminAuthError) {
           const code = error.status === 400 ? 400 : 401;
           return json(code, { error: error.message, status: code === 401 ? 'expired' : 'disconnected' });
@@ -722,22 +758,28 @@ export async function handleRequest(req, res) {
       if (match && ['PATCH', 'DELETE'].includes(req.method)) {
         try {
           const id = goalId(match[1]);
-          const previous = userStore.goals().find(g => g.id === id);
+          let found = true;
           if (req.method === 'DELETE') {
             if (!verifyCsrf(req, session)) return json(403, { error: 'Token CSRF inválido.' });
-            if (!previous) return json(404, { error: 'Meta não encontrada.' });
-            await userStore.archiveGoal(id, true);
+            await withUserWriteLock(user.id, async () => {
+              found = Boolean(userStore.goals().find(g => g.id === id));
+              if (found) await userStore.archiveGoal(id, true);
+            });
           } else {
             const incoming = await formBody(req);
             if (!verifyCsrf(req, session, incoming.get('_csrf'))) return json(403, { error: 'Token CSRF inválido.' });
-            if (!previous) return json(404, { error: 'Meta não encontrada.' });
-            const form = new URLSearchParams(Object.entries(previous).map(([k, v]) => [k, String(v ?? '')]));
-            for (const [k, v] of incoming) {
-              if (k === '_csrf') continue;
-              form.set(({ startDate: 'start', endDate: 'end' })[k] || k, v);
-            }
-            await userStore.saveGoal(parseAdvancedGoal(form, userStore.prs(), previous), id);
+            await withUserWriteLock(user.id, async () => {
+              const previous = userStore.goals().find(g => g.id === id);
+              if (!previous) { found = false; return; }
+              const form = new URLSearchParams(Object.entries(previous).map(([k, v]) => [k, String(v ?? '')]));
+              for (const [k, v] of incoming) {
+                if (k === '_csrf') continue;
+                form.set(({ startDate: 'start', endDate: 'end' })[k] || k, v);
+              }
+              await userStore.saveGoal(parseAdvancedGoal(form, userStore.prs(), previous), id);
+            });
           }
+          if (!found) return json(404, { error: 'Meta não encontrada.' });
           return json(200, { ok: true });
         } catch (error) { return json(400, { error: error.message }); }
       }
@@ -749,9 +791,15 @@ export async function handleRequest(req, res) {
     if (path === '/api/prs/recalculate' && req.method === 'POST') {
       if (!verifyCsrf(req, session)) return json(403, { error: 'Token CSRF inválido.' });
       try {
-        const { client } = await getUserGarminClientForSync(user.id);
+        const { cred: currentCred, client } = await getUserGarminClientForSync(user.id);
         if (!client) return json(400, { error: 'Conecte sua conta Garmin primeiro.' });
-        return json(200, await recalculate(userStore, client));
+        const result = await withUserWriteLock(user.id, async () => {
+          const current = await authDb.getGarminCredentials(user.id);
+          if (!current || current.status !== 'connected' || current.apiKeyEncrypted !== currentCred?.apiKeyEncrypted) return null;
+          return recalculate(userStore, client);
+        });
+        if (!result) return json(401, { error: 'Reconecte sua conta Garmin.' });
+        return json(200, result);
       } catch (err) {
         if (err instanceof GarminAuthError) return json(401, { error: 'Reconecte sua conta Garmin.' });
         return json(503, { error: 'Não foi possível consultar as atividades Garmin.' });
@@ -766,12 +814,19 @@ export async function handleRequest(req, res) {
         if (form.get('action') === 'save') {
           const mark = manualPr(form);
           if (mark.date > todayLocal()) throw new Error('A data não pode estar no futuro.');
-          await userStore.savePr(mark);
-        } else if (form.get('action') === 'discard') await userStore.discardPr(form.get('id'));
-        else if (form.get('action') === 'recalculate') {
-          const { client } = await getUserGarminClientForSync(user.id);
+          await withUserWriteLock(user.id, () => userStore.savePr(mark));
+        } else if (form.get('action') === 'discard') {
+          await withUserWriteLock(user.id, () => userStore.discardPr(form.get('id')));
+        } else if (form.get('action') === 'recalculate') {
+          const { cred: currentCred, client } = await getUserGarminClientForSync(user.id);
           if (!client) throw new Error('Conecte sua conta Garmin antes de recalcular.');
-          const result = await recalculate(userStore, client);
+          const result = await withUserWriteLock(user.id, async () => {
+            const current = await authDb.getGarminCredentials(user.id);
+            if (!current || current.status !== 'connected' || current.apiKeyEncrypted !== currentCred?.apiKeyEncrypted) {
+              throw new GarminAuthError('Reconecte sua conta Garmin.', 401);
+            }
+            return recalculate(userStore, client);
+          });
           const html = injectAccountBar(prsPage(userStore, todayLocal(), {
             notice: 'Recálculo concluído. ' + result.scanned + ' atividades processadas e ' + result.failed + ' indisponíveis.'
           }), accountCtx);
@@ -802,10 +857,12 @@ export async function handleRequest(req, res) {
             }
             await userStore.saveGoal(goal, id);
           });
-        } else if (action === 'archive' || action === 'restore') {
-          await userStore.archiveGoal(goalId(form.get('id')), action === 'archive');
-        } else if (action === 'achieve') {
-          await userStore.achieveGoal(goalId(form.get('id')));
+        } else if (action === 'archive' || action === 'restore' || action === 'achieve') {
+          await withUserWriteLock(user.id, async () => {
+            const id = goalId(form.get('id'));
+            if (action === 'achieve') await userStore.achieveGoal(id);
+            else await userStore.archiveGoal(id, action === 'archive');
+          });
         } else throw new Error('Ação inválida.');
         res.writeHead(303, { Location: '/metas' });
         return res.end();
@@ -824,12 +881,17 @@ export async function handleRequest(req, res) {
         if (form.get('action') === 'profile') {
           const name = (form.get('nickname') || '').trim();
           if (!name || name.length > 60) throw new Error('Apelido inválido.');
-          await userStore.saveProfile(name);
-        } else if (form.get('action') === 'day') await userStore.saveDay(parseDay(form));
-        else throw new Error('Ação inválida.');
+          await withUserWriteLock(user.id, () => userStore.saveProfile(name));
+        } else if (form.get('action') === 'day') {
+          const day = parseDay(form);
+          await withUserWriteLock(user.id, () => userStore.saveDay(day));
+        } else throw new Error('Ação inválida.');
         res.writeHead(303, { Location: '/registros' });
         return res.end();
-      } catch (error) { return json(400, { error: error.message }); }
+      } catch (error) {
+        const html = injectAccountBar(recordsPage(userStore.profile(), userStore.listDays(), todayLocal(), { error: error.message }), accountCtx);
+        return htmlResponse(req, res, html, 400);
+      }
     }
 
     if (req.method !== 'GET') return json(405, { error: 'Método não permitido.' });
@@ -844,8 +906,13 @@ export async function handleRequest(req, res) {
       let editId;
       let editError;
       if (edit) {
-        try { editId = goalId(edit); }
-        catch (err) { editError = err.message; }
+        try {
+          editId = goalId(edit);
+          if (!userStore.goals().some(g => g.id === editId && !g.archived)) {
+            editId = undefined;
+            editError = 'Meta não encontrada.';
+          }
+        } catch (err) { editError = err.message; }
       }
       const html = injectAccountBar(goalsPage(userStore, todayLocal(), {
         editId,
@@ -876,9 +943,10 @@ export async function handleRequest(req, res) {
     }
     if (path === '/api/status') {
       if (!cred) return json(503, { error: 'Conecte sua conta Garmin.' });
-      if (cred.status === 'expired') return json(401, { error: 'Reconecte sua conta Garmin.', status: 'expired' });
+      if (cred.status !== 'connected') return json(401, { error: 'Reconecte sua conta Garmin.', status: cred.status });
       try {
         const { client } = await getUserGarminClientForSync(user.id);
+        if (!client) return json(401, { error: 'Reconecte sua conta Garmin.', status: cred.status });
         await client.connectionStatus();
         return json(200, { connected: true, status: 'connected', apiKeyMasked: garminInfo.apiKeyMasked, lastSyncAt: garminInfo.lastSyncAt });
       } catch (err) {
@@ -894,8 +962,13 @@ export async function handleRequest(req, res) {
         userSyncState.set(user.id, 'idle');
       }
       const syncing = maybeStartUserSync(user.id, cred);
-      const combined = addManualDays(userStore.latest() || previewData(), userStore.listDays());
       const state = userSyncState.get(user.id) || 'idle';
+      const latest = userStore.latest();
+      let base = latest || previewData();
+      if (latest && (cred?.status !== 'connected' || state === 'error' || state === 'expired')) {
+        base = disconnectedSource(base);
+      }
+      const combined = addManualDays(base, userStore.listDays());
       return htmlResponse(req, res, render(combined.data, {
         manual: combined.used > 0,
         syncing,
