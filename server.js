@@ -71,6 +71,7 @@ function getAuthDb() {
 const userDataCache = new Map();
 const userPendingSync = new Map();
 const userSyncState = new Map();
+const userSyncCancelled = new Set();
 const userWriteLocks = new Map();
 
 async function withUserWriteLock(userId, fn) {
@@ -294,7 +295,13 @@ async function syncUserGarmin(userId, { force = false } = {}) {
       throw new GarminAuthError('Reconecte sua conta Garmin.', 401);
     }
     userSyncState.set(userId, 'syncing');
+    userSyncCancelled.delete(userId);
     const value = await client.fetchData(period);
+    if (userSyncCancelled.has(userId)) {
+      const error = new Error('Sincronização cancelada.');
+      error.code = 'SYNC_CANCELLED';
+      throw error;
+    }
     validate(value);
     if (Buffer.byteLength(JSON.stringify(value)) > 16 * 1024 * 1024) {
       throw new Error('Limite de dados excedido.');
@@ -422,6 +429,11 @@ export async function handleRequest(req, res) {
     if (req.method === 'GET' && path === '/assets/account-bar.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
       return res.end(accountBarJs);
+    }
+    if (req.method === 'GET' && path === '/assets/async-state.js') {
+      const asyncStateJs = readFileSync(new URL('./assets/async-state.js', import.meta.url));
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      return res.end(asyncStateJs);
     }
 
     const authDb = await getAuthDb();
@@ -728,6 +740,12 @@ export async function handleRequest(req, res) {
         }
         return json(503, { error: 'Não foi possível sincronizar com a Garmin agora.' });
       }
+    }
+    if (path === '/api/garmin/sync/cancel' && req.method === 'POST') {
+      if (!verifyCsrf(req, session)) return json(403, { error: 'Token CSRF inválido.' });
+      userSyncCancelled.add(user.id);
+      userSyncState.set(user.id, 'idle');
+      return json(200, { ok: true, cancelled: true });
     }
 
     // ── ISOLAMENTO DE DADOS POR USER ID ──

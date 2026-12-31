@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { dashboardGoalsPanel } from './dashboard-goals.js';
 import { icon } from './icons.js';
 import { accountBar } from './garmin-ui.js';
+import { asyncState, syncOverlay } from './async-state.js';
 const rawTemplate=gunzipSync(readFileSync(new URL('./vendor/gavu/templates/horizonte.html.gz',import.meta.url))).toString('utf8');
 const marker='<script id="data" type="text/plain">{}</script>';
 if(!rawTemplate.includes(marker)) throw new Error('Marcador de dados ausente no template.');
@@ -51,7 +52,8 @@ const branded=template
     body:has(#treinos:target) .ldr-dashboard-nav a[href="#treinos"],
     body:has(#integracoes:target) .ldr-dashboard-nav a[href="#integracoes"]{background:#68402c;color:#ffc391}
     .ldr-goals-footer{max-width:1920px;margin:0 auto;padding:0 18px 28px 90px}
-    .ldr-sync-note{display:block;padding:8px 18px;color:#ffb47d;font:13px system-ui}
+  .ldr-sync-note{display:block;padding:8px 18px;color:#ffb47d;font:13px system-ui}
+  .ldr-skeleton-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:20px 0}.ldr-skeleton{border-radius:18px;background:linear-gradient(90deg,#ffffff0a 25%,#ffffff1c 37%,#ffffff0a 63%);background-size:400% 100%;min-height:84px}.ldr-skeleton-wide{grid-column:1/-1;min-height:118px}.ldr-skeleton-chart{grid-column:1/-1;min-height:260px}.ldr-async-card{display:flex;align-items:center;gap:16px;margin:20px 0;padding:22px;border:1px solid #76594388;border-radius:18px;background:#45352a80}.ldr-async-card h2{margin:0 0 5px}.ldr-async-card p{margin:0 0 12px}.ldr-async-icon,.ldr-empty-art{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:16px;background:#ff9a5c18;color:#ffb47d;font:700 26px Georgia}.ldr-empty-art{font-size:38px}.ldr-async-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.ldr-async-actions button{background:var(--accent);color:#231b16;font-weight:700}.ldr-sync-overlay{position:fixed;inset:0;z-index:2147482000;display:grid;place-items:center;padding:20px;background:#100c0acc;backdrop-filter:blur(3px)}.ldr-sync-overlay[hidden]{display:none}.ldr-sync-panel{width:min(480px,100%);padding:24px;border:1px solid #9b6d4c;background:#30241df5;border-radius:20px;box-shadow:0 20px 70px #0008}.ldr-sync-heading{display:flex;gap:14px;align-items:center}.ldr-sync-heading h2{margin:0 0 3px}.ldr-sync-heading p,.ldr-sync-hint{margin:0;color:var(--muted)}.ldr-spinner{width:24px;height:24px;border:3px solid #ffffff36;border-top-color:var(--accent);border-radius:50%;flex:none;animation:ldr-spin 1s linear infinite}.ldr-sync-steps{list-style:none;padding:18px 0 8px;margin:0;display:grid;gap:8px}.ldr-sync-steps li{display:flex;align-items:center;gap:9px;color:var(--muted)}.ldr-sync-steps li span{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;border:1px solid #765943;color:#c6b3a2;font-size:12px}.ldr-sync-steps li.is-current{color:var(--ink)}.ldr-sync-steps li.is-current span{background:var(--accent);border-color:var(--accent);color:#231b16}.ldr-progress{height:5px;overflow:hidden;background:#604b3c;border-radius:6px;margin:4px 0 10px}.ldr-progress i{display:block;width:38%;height:100%;background:var(--accent);border-radius:6px;animation:ldr-progress 1.3s ease-in-out infinite}.ldr-sync-panel-error{display:grid;gap:10px}.ldr-sync-panel-error h2{margin:0}.ldr-sync-panel-error .ldr-async-icon{margin-bottom:2px}@keyframes ldr-spin{to{transform:rotate(360deg)}}@keyframes ldr-progress{0%{transform:translateX(-120%)}100%{transform:translateX(330%)}}@media(prefers-reduced-motion:reduce){.ldr-skeleton{background:#ffffff0a}.ldr-spinner,.ldr-progress i{animation:none}.ldr-progress i{width:100%}}@media(max-width:600px){.ldr-skeleton-grid{grid-template-columns:1fr}.ldr-async-card{align-items:flex-start}.ldr-sync-panel{padding:20px}}
     @media(max-width:820px),(max-height:550px){
       .ldr-dashboard-nav{inset:auto 8px calc(8px + env(safe-area-inset-bottom)) 8px;flex-direction:row;justify-content:space-around;gap:0;padding:5px;max-width:460px;margin:auto;height:54px}
       .ldr-dashboard-nav a{width:min(44px,12vw);height:42px;flex:0 1 44px}
@@ -79,12 +81,13 @@ const navigation='<nav class="ldr-dashboard-nav" aria-label="Navegação LDR">'+
 export function render(data,options={}){
   const json=JSON.stringify(data).replaceAll('<','\\u003c');
   const goals=options.goals?'<div class="ldr-goals-footer">'+dashboardGoalsPanel(options.goals)+'</div>':'';
-  const note=options.syncing?'<div class="ldr-sync-note" id="sync-note">Sincronizando com a Garmin… <a href="/">Atualizar painel</a></div>':
-    options.syncError?'<p class="ldr-sync-note">Sincronização indisponível. <a href="/?sync=retry">Tentar novamente</a></p>':'';
+  const hasData=(data?.sessions?.length || data?.days?.some?.(d=>d.sleep != null || d.hrv != null || d.rest != null));
+  const note=options.syncing?'<div class="ldr-sync-note" id="sync-note">Sincronização em andamento. Seus dados anteriores continuam disponíveis. <a href="/">Atualizar painel</a></div>':
+    options.syncError?asyncState({ error: 'Verifique sua conexão ou reconecte o Garmin.' }):(!hasData?asyncState({ empty: true }):'');
   const manual=options.manual?'<p class="ldr-sync-note">Inclui medições manuais</p>':'';
   const page=branded;
   const acct=options.account?accountBar(options.account):'';
   return page.replace(marker,()=>'<script id="data" type="text/plain">'+json+'</script>')
-    .replace(/<body\b[^>]*>/i,match=>match+navigation+acct)
-    .replace('</body>',()=>goals+note+manual+'</body>');
+    .replace(/<body\b[^>]*>/i,match=>match.replace('>', ` data-ldr-syncing="${options.syncing?'true':'false'}">`)+navigation+acct+(options.syncing?syncOverlay():''))
+    .replace('</body>',()=>goals+note+manual+'<script src="/assets/async-state.js" defer></script></body>');
 }

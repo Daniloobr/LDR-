@@ -12,6 +12,7 @@
     const syncBtn = document.getElementById('ldr-garmin-sync-btn');
     const disconnectBtn = document.getElementById('ldr-garmin-disconnect-btn');
     const connectForm = document.getElementById('ldr-garmin-connect-form');
+    let syncController;
 
     function setMsg(text, ok) {
       if (!msg) return;
@@ -90,16 +91,22 @@
     syncBtn?.addEventListener('click', async () => {
       syncBtn.disabled = true;
       setMsg('Sincronizando dados da Garmin…', true);
+      syncController = new AbortController();
+      window.LDRSyncCancel = () => syncController?.abort();
+      window.LDRAsyncState?.begin();
       try {
-        const res = await fetch('/api/garmin/sync', { method: 'POST', headers, credentials: 'same-origin' });
+        const res = await fetch('/api/garmin/sync', { method: 'POST', headers, credentials: 'same-origin', signal: syncController.signal });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return setMsg(data.error || 'Não foi possível sincronizar agora.', false);
         setMsg('Sincronização concluída! Atualizando painel…', true);
         setTimeout(() => window.location.reload(), 600);
-      } catch {
+      } catch (error) {
+        if (error?.name === 'AbortError') return setMsg('Sincronização cancelada.', false);
         setMsg('Erro de comunicação com o servidor.', false);
       } finally {
         syncBtn.disabled = false;
+        syncController = undefined;
+        window.LDRSyncCancel = undefined;
       }
     });
 
