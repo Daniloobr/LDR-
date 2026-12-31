@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { encryptSecret, decryptSecret, maskSecret } from '../crypto-utils.js';
 import { openSqliteAuthDb, countUserPayload } from '../auth-db.js';
 import { openStore } from '../store.js';
@@ -15,6 +16,34 @@ const TEST_ENC_KEY = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 function cookieHeader(res) {
   return (res.headers.getSetCookie?.() || []).map(c => c.split(';')[0]).join('; ');
+}
+
+function waitForServerPort(child, getLogs, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    let output = '';
+    const finish = (error, port) => {
+      clearTimeout(timer);
+      child.stdout.off('data', onData);
+      child.off('error', onError);
+      child.off('exit', onExit);
+      error ? reject(error) : resolve(port);
+    };
+    const onData = chunk => {
+      output += chunk.toString();
+      const port = output.match(/porta (\d+)/i)?.[1];
+      if (port) finish(null, port);
+    };
+    const onError = error => finish(error);
+    const onExit = (code, signal) => finish(new Error(
+      `Servidor de teste encerrou antes de ficar pronto (code=${code}, signal=${signal}).\\n${getLogs()}`
+    ));
+    const timer = setTimeout(() => finish(new Error(
+      `Servidor de teste não ficou pronto em ${timeoutMs} ms.\\n${getLogs()}`
+    )), timeoutMs);
+    child.stdout.on('data', onData);
+    child.once('error', onError);
+    child.once('exit', onExit);
+  });
 }
 
 test('AES-256-GCM criptografa, descriptografa, mascara e rejeita adulteração', () => {
@@ -54,9 +83,7 @@ test('T1–T4, T6, T9: cadastro, login, rate limit, sessão, reset, isolamento d
   child.stderr.on('data', d => { logs += d.toString(); });
 
   try {
-    const [chunk] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(15000) });
-    const port = String(chunk).match(/porta (\d+)/)?.[1];
-    assert.ok(port);
+    const port = await waitForServerPort(child, () => logs);
     const base = 'http://127.0.0.1:' + port;
 
     // T9: Healthcheck e headers de segurança
@@ -263,7 +290,7 @@ test('T5 e T8: Garmin individual por usuário, criptografia, sync isolado e desc
     };
   `);
 
-  const child = spawn(process.execPath, ['--import', 'file://' + mockPath.replace(/\\/g, '/'), 'server.js'], {
+  const child = spawn(process.execPath, ['--import', pathToFileURL(mockPath).href, 'server.js'], {
     env: {
       ...process.env,
       PORT: '0',
@@ -282,8 +309,8 @@ test('T5 e T8: Garmin individual por usuário, criptografia, sync isolado e desc
   child.stderr.on('data', d => { logs += d.toString(); });
 
   try {
-    const [chunk] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(15000) });
-    const base = 'http://127.0.0.1:' + String(chunk).match(/porta (\d+)/)[1];
+    const port = await waitForServerPort(child, () => logs);
+    const base = 'http://127.0.0.1:' + port;
 
     const reg = async (name, email) => {
       const r = await fetch(base + '/api/auth/register', {

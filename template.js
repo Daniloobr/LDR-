@@ -38,7 +38,8 @@ const branded=template
     .dashboard-nav{display:none!important}
     .ldr-dashboard-nav{position:fixed;inset:78px auto 16px 14px;z-index:14;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:2px;border:1px solid #ffffff47;background:#211b17e8;backdrop-filter:blur(20px);border-radius:32px;padding:8px;box-shadow:0 6px 18px #30241430}
     .ldr-dashboard-nav a{position:relative;display:grid;place-items:center;align-content:center;gap:2px;flex:0 1 58px;width:52px;min-height:28px;border-radius:15px;color:#ead8c6}
-    .ldr-dashboard-nav a:hover,.ldr-dashboard-nav a:focus-visible{background:#71503a;color:#fff}
+    @media(hover:hover) and (pointer:fine){.ldr-dashboard-nav a:hover{background:#71503a;color:#fff}}
+    .ldr-dashboard-nav a:focus-visible{background:#71503a;color:#fff}
     .ldr-dashboard-nav a[data-page-link]{color:#ffac70}
     .ldr-dashboard-nav a[data-page-link="goals"]{border-top:1px solid #bca08466;border-radius:0 0 50% 50%}
     .ldr-dashboard-nav a span{font:600 9px/1.1 system-ui;text-align:center}
