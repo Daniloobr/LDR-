@@ -22,7 +22,10 @@ test('navegação do painel usa links próprios e mantém metas fora do fluxo in
   assert.match(html,/href="\/recordes"[^>]*aria-label="Recordes"/);
   assert.doesNotMatch(html,/<nav class="ldr-links"/);
   assert.ok(html.indexOf('class="ldr-goals-footer"')>html.indexOf('id="root"'));
-  assert.match(render({}, {syncing:true}),/http-equiv="refresh"/);
+  const syncing=render({}, {syncing:true});
+  assert.match(syncing,/id="sync-note"/);
+  assert.match(syncing,/Atualizar painel/);
+  assert.doesNotMatch(syncing,/http-equiv="refresh"/);
 });
 
 test('resumo de metas mostra alvo de tempo e estado sem medições',()=>{

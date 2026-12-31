@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { transform, shiftDate } from '../transform.js';
 import { validate } from '../schema.js';
 import { render } from '../template.js';
@@ -41,6 +42,28 @@ test('template preserva o JSON sem encerrar o elemento de dados', () => {
   assert.deepEqual(JSON.parse(match[1]), data);
   assert.ok(html.includes('<title>LDR · Dashboard</title>'));
   assert.ok(html.includes('content: "LDR"'));
+});
+test('helper do template normaliza grupo sem sessions antes do render', () => {
+  const html = render(fixture());
+  assert.match(html, /Array\.isArray\(d\.sessions\)\?d\.sessions/);
+  assert.doesNotMatch(html, /function Ab\(t,e,r\)\{return\(Object\.hasOwn\(JA,t\)/);
+  const start = html.indexOf('function Ab(');
+  assert.ok(start >= 0, 'helper Ab presente no bundle transformado');
+  let depth = 0;
+  let end = -1;
+  for (let i = html.indexOf('{', start); i < html.length; i++) {
+    if (html[i] === '{') depth++;
+    if (html[i] === '}' && --depth === 0) { end = i + 1; break; }
+  }
+  assert.ok(end > start, 'helper Ab extraído do bundle');
+  const fn = html.slice(start, end);
+  const result = runInNewContext(
+    `${fn}; Ab('groups', {}, { groups: { id: 'synthetic' } })`,
+    { JA: {}, Jwe: { state: 'default-state', recovery: 'default-recovery' } }
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+    state: 'default-state', recovery: 'default-recovery', id: 'synthetic', sessions: []
+  });
 });
 test('schema rejeita campos extras e datas repetidas', () => {
   const data = fixture();

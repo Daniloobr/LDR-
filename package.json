@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
+    "check": "node scripts/check-syntax.js",
     "test": "node --test",
     "test:garmin": "node scripts/check.js",
     "test:acceptance": "node scripts/acceptance.js",
